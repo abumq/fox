@@ -123,11 +123,16 @@ The sources are in `cmd/fox/`, one `package main` with one file per concern (tes
 
 ## Releasing
 
-Push a version tag:
+Commit and push to main, then:
 
 ```bash
-git tag -a v0.2.0 -m "fox v0.2.0" && git push origin v0.2.0
+make release-patch   # v0.2.0 -> v0.2.1
+make release-minor   # v0.2.0 -> v0.3.0
+make release-major   # v0.2.0 -> v1.0.0
+make release TAG=v0.2.0  # a version of your choice
 ```
+
+Each checks that main is clean and pushed and that the tag is new, runs the tests, then tags HEAD and pushes the tag. The first three count up from the highest `vX.Y.Z` tag.
 
 [release.yml](.github/workflows/release.yml) then runs the tests, builds fox for macOS, Linux and Windows, and publishes a GitHub release with the archives and a `checksums.txt`. It fails the release if a binary does not report the tag as its version.
 
