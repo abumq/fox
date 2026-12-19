@@ -1,5 +1,12 @@
 # fox
 
+[![Release](https://img.shields.io/github/v/release/abumq/fox?sort=semver)](https://github.com/abumq/fox/releases/latest)
+[![Release build](https://github.com/abumq/fox/actions/workflows/release.yml/badge.svg)](https://github.com/abumq/fox/actions/workflows/release.yml)
+[![Go version](https://img.shields.io/github/go-mod/go-version/abumq/fox)](go.mod)
+[![Go Reference](https://pkg.go.dev/badge/github.com/abumq/fox.svg)](https://pkg.go.dev/github.com/abumq/fox/cmd/fox)
+[![Go Report Card](https://goreportcard.com/badge/github.com/abumq/fox)](https://goreportcard.com/report/github.com/abumq/fox)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
+
 A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests or sending a quick message. I've made it open source in the hope that someone else finds it useful.
 
 ```bash
@@ -163,3 +170,7 @@ func runFoo(ctx context.Context, fs *flag.FlagSet, args []string) error {
 ```
 
 Then add `{"foo", "Does foo", "[flags] <arg>", runFoo}` to `commands` in `cmd/fox/main.go`. Return `exitError{code, msg}` for a specific exit code. Once the files get crowded, move the `gh` helpers into `internal/gh` (an `internal/` folder at the top).
+
+## License
+
+Copyright 2026 Majid Q. Licensed under the [Apache License 2.0](LICENSE).
