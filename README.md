@@ -1,14 +1,21 @@
 # fox
 
-GitHub and Slack helpers built on the `gh` CLI (it reuses your `gh auth`). It works with any GitHub repository, Slack workspace and Discord server: everything specific to one lives in the config file. It needs Go 1.27+.
+A command-line tool that watches your pull requests and messages you when they're ready.
+
+- `fox prchecks 123 124`: follow the CI checks of PRs live, and get a message when they all pass.
+- `fox stackstatus PROJ-123`: see where every PR for a ticket stands.
+- `fox slack "done"`, `fox discord "done"`: message yourself or a channel from a script.
 
 ```bash
-make install  # -> ~/go/bin/fox
-# or, without a checkout:
-go install github.com/abumq/fox/cmd/fox@latest
+go install github.com/abumq/fox/cmd/fox@latest   # or, in a checkout: make install
 fox           # list commands
 fox <cmd> -h  # flags for one command
+fox config init  # write a config to fill in
 ```
+
+## Details
+
+fox runs on top of the `gh` CLI and reuses its login (`gh auth login`). It works with any GitHub repository, Slack workspace and Discord server: everything specific to one lives in the config file. Building it needs Go 1.27+.
 
 The repository comes from `github_repo` in the config file, as `owner/name` (for example `octocat/hello-world`). `$FOX_REPO` overrides it, and `-R owner/name` overrides both for one command. A PR given as a URL always uses the repository in its URL. With none of these set, a command that needs a repository stops and says how to set one.
 

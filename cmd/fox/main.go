@@ -1,5 +1,5 @@
-// Command fox bundles GitHub workflow helpers on top of the gh CLI, with
-// Slack and Discord messages.
+// Command fox watches your pull requests and messages you when they're
+// ready. It runs on top of the gh CLI and sends Slack and Discord messages.
 //
 // To add a command, write a run function in its own file and add it to
 // commands below.
@@ -98,7 +98,7 @@ func run(ctx context.Context, args []string) int {
 
 func printHelp(w io.Writer) {
 	v, _ := buildVersion()
-	fmt.Fprintf(w, "fox %s\n\nUsage: fox <command> [flags] [args]\n\nCommands:\n", v)
+	fmt.Fprintf(w, "fox %s: watches your pull requests and messages you when they're ready.\n\nUsage: fox <command> [flags] [args]\n\nCommands:\n", v)
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-14s %s\n", c.name, c.summary)
 	}
