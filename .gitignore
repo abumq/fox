@@ -1,0 +1,4 @@
+bin/
+# The real config holds secrets and lives in ~/.config/fox; never commit a copy.
+config.yaml
+/fox

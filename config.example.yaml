@@ -1,0 +1,50 @@
+# fox configuration.
+#
+# Location: ~/.config/fox/config.yaml
+#   ($XDG_CONFIG_HOME/fox/config.yaml if XDG_CONFIG_HOME is set,
+#    or the path in $FOX_CONFIG.)
+# Create it with `fox config init`, which writes this template with
+# permissions 600, then check it with `fox config check`.
+#
+# Do not commit the real file. It holds no secret: the Slack token lives in
+# its own file (token_source below).
+
+# The GitHub repository for PR numbers given without a URL, as OWNER/NAME.
+# -R OWNER/NAME or $FOX_REPO overrides it for one run.
+github_repo: octocat/hello-world
+
+# The status check shown in the approval column of `fox prchecks` and
+# `fox stackstatus`, matched as a substring of the check name. Leave it out
+# to keep the column blank. --approval-check overrides it for one run.
+# approval_check: required-approval
+
+slack:
+  # Turns Slack on for fox: the message `fox prchecks` sends when every PR
+  # passes, and `fox slack <message>`. Nothing is sent when this is false
+  # or the file does not exist.
+  enabled: false
+
+  # The destination used when --dest is not given. With a single
+  # destination it can be left out.
+  default: work
+
+  # Where messages go, by name: `fox slack --dest NAME` and
+  # `fox prchecks --dest NAME` pick one. Each destination has:
+  #
+  #   user_id: a Slack user ID (U...) for a DM from the bot, or a channel
+  #     ID (C...). `fox slack --to ID` overrides it for one message. The bot
+  #     needs the chat:write scope.
+  #
+  #   token_source: a file that contains only the bot token (xoxb-..., no
+  #     KEY=value), readable only by you (chmod 600), like an ssh key. ~/ is
+  #     expanded; a relative path is read from this file's folder. Create it
+  #     with:
+  #       (umask 077 && pbpaste | tr -d '\n' > ~/.config/fox/slack-bot-token-work)
+  #     after copying the token, so it stays out of your shell history.
+  destinations:
+    work:
+      user_id: U0123456789
+      token_source: ~/.config/fox/slack-bot-token-work
+    personal:
+      user_id: U0987654321
+      token_source: ~/.config/fox/slack-bot-token-personal
