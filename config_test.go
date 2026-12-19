@@ -48,6 +48,20 @@ func TestTemplateIsValidAndOff(t *testing.T) {
 	if _, err := resolveRepo("", &cfg); err != nil {
 		t.Errorf("template github_repo: %v", err)
 	}
+	if cfg.Discord.Enabled {
+		t.Error("the template must ship with Discord disabled")
+	}
+	if len(cfg.Discord.Destinations) == 0 {
+		t.Fatal("the template should show a Discord destination")
+	}
+	for name := range cfg.Discord.Destinations {
+		if _, d, err := cfg.discordDestination(name); err != nil || d.TokenSource == "" {
+			t.Errorf("template Discord destination %s: %+v, %v", name, d, err)
+		}
+	}
+	if _, _, err := cfg.discordDestination(""); err != nil {
+		t.Errorf("template Discord default: %v", err)
+	}
 }
 
 func TestResolveRepo(t *testing.T) {

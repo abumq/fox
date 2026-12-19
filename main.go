@@ -1,4 +1,5 @@
-// Command fox bundles personal GitHub workflow helpers on top of the gh CLI.
+// Command fox bundles GitHub workflow helpers on top of the gh CLI, with
+// Slack and Discord messages.
 //
 // To add a command, write a run function in its own file and add it to
 // commands below.
@@ -26,7 +27,8 @@ var commands = []command{
 	{"prchecks", "Watch the CI checks of PRs until they all pass", "[flags] <pr|url>...", runPRChecks},
 	{"stackstatus", "Show review/merge/approval state of the PRs whose title has a key", "[flags] <ticket-key>", runStackStatus},
 	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file", runSlack},
-	{"config", "Create or check the config file (repository, Slack)", "init|path|check [--dest NAME] [--send-test]", runConfig},
+	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file", runDiscord},
+	{"config", "Create or check the config file (repository, Slack, Discord)", "init|path|check [--dest NAME] [--send-test]", runConfig},
 }
 
 // errUsage makes main print the command's usage and exit 2. Wrap it to add

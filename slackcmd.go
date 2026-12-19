@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -56,13 +55,19 @@ func runSlack(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	return nil
 }
 
-// slackMessage joins the arguments into the message text. With no
-// arguments, or the single argument "-", it reads the text from stdin, which
-// suits multi-line messages.
+// slackMessage reads a Slack message: see readMessage.
 func slackMessage(args []string, stdin io.Reader) (string, error) {
+	return readMessage(args, stdin, maxSlackText, "Slack")
+}
+
+// readMessage joins the arguments into the message text. With no
+// arguments, or the single argument "-", it reads the text from stdin, which
+// suits multi-line messages. The text may be at most max bytes; service
+// names the limit in the error.
+func readMessage(args []string, stdin io.Reader, max int, service string) (string, error) {
 	text := strings.Join(args, " ")
 	if len(args) == 0 || text == "-" {
-		data, err := io.ReadAll(io.LimitReader(stdin, maxSlackText+1))
+		data, err := io.ReadAll(io.LimitReader(stdin, int64(max)+1))
 		if err != nil {
 			return "", err
 		}
@@ -72,8 +77,8 @@ func slackMessage(args []string, stdin io.Reader) (string, error) {
 	switch {
 	case text == "":
 		return "", fmt.Errorf("%w: no message: pass it as arguments or on stdin", errUsage)
-	case len(text) > maxSlackText:
-		return "", errors.New("message is longer than Slack's 40,000 characters")
+	case len(text) > max:
+		return "", fmt.Errorf("message is longer than %s's limit of %d characters", service, max)
 	}
 	return text, nil
 }

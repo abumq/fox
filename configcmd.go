@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 )
 
@@ -74,7 +75,7 @@ func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
 		return err
 	}
 	if !cfg.found {
-		fmt.Printf("Config: %s does not exist, so no repository is set and Slack is off.\nCreate it with: fox config init\n", path)
+		fmt.Printf("Config: %s does not exist, so no repository is set and Slack and Discord are off.\nCreate it with: fox config init\n", path)
 		return nil
 	}
 	fmt.Printf("Config: %s\n", path)
@@ -85,24 +86,61 @@ func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
 	fmt.Printf("Repo:   %s\n", repo)
 	fmt.Printf("Approval check: %s\n", cmp.Or(cfg.ApprovalCheck, "none (approval_check is not set)"))
 
-	s := cfg.Slack
-	if !s.Enabled {
-		fmt.Println("Slack:  off (slack.enabled is false)")
+	services := []serviceCheck{
+		{
+			service: "Slack", key: "slack", enabled: cfg.Slack.Enabled, names: cfg.Slack.destNames(),
+			def:   func() (string, error) { name, _, err := cfg.destination(""); return name, err },
+			check: func(name, label string) error { return checkDestination(ctx, cfg, name, label, sendTest) },
+		},
+		{
+			service: "Discord", key: "discord", enabled: cfg.Discord.Enabled, names: cfg.Discord.destNames(),
+			def:   func() (string, error) { name, _, err := cfg.discordDestination(""); return name, err },
+			check: func(name, label string) error { return checkDiscordDestination(ctx, cfg, name, label, sendTest) },
+		},
+	}
+	var errs []error
+	found := false
+	for _, sc := range services {
+		if dest != "" && !slices.Contains(sc.names, dest) {
+			continue
+		}
+		found = true
+		errs = append(errs, sc.run(dest))
+	}
+	if dest != "" && !found {
+		return fmt.Errorf("no Slack or Discord destination %q in %s", dest, path)
+	}
+	return errors.Join(errs...)
+}
+
+// serviceCheck checks the destinations of one messaging service.
+type serviceCheck struct {
+	service, key string // "Slack", "slack"
+	enabled      bool
+	names        []string                       // its destinations
+	def          func() (string, error)         // its default destination
+	check        func(name, label string) error // checks one destination
+}
+
+// run checks every destination, or only dest when it is given.
+func (sc serviceCheck) run(dest string) error {
+	head := fmt.Sprintf("%-8s", sc.service+":")
+	if !sc.enabled {
+		fmt.Printf("%s off (%s.enabled is false)\n", head, sc.key)
 		return nil
 	}
-	names := s.destNames()
+	names := sc.names
 	if dest != "" {
 		names = []string{dest}
 	}
+	def, defErr := sc.def()
 	if len(names) == 0 {
-		_, _, err := cfg.destination("")
-		return err
+		return defErr
 	}
-	def, _, defErr := cfg.destination("")
 	if defErr != nil {
-		fmt.Printf("Slack:  on, no usable default: %v\n", defErr)
+		fmt.Printf("%s on, no usable default: %v\n", head, defErr)
 	} else {
-		fmt.Printf("Slack:  on, default destination %s\n", def)
+		fmt.Printf("%s on, default destination %s\n", head, def)
 	}
 
 	failed := 0
@@ -111,13 +149,13 @@ func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
 		if name == def {
 			label += " (default)"
 		}
-		if err := checkDestination(ctx, cfg, name, label, sendTest); err != nil {
+		if err := sc.check(name, label); err != nil {
 			fmt.Printf("  %s: %v\n", label, err)
 			failed++
 		}
 	}
 	if failed > 0 {
-		return fmt.Errorf("%d of %d Slack destinations failed the check", failed, len(names))
+		return fmt.Errorf("%d of %d %s destinations failed the check", failed, len(names), sc.service)
 	}
 	return defErr
 }
@@ -144,6 +182,32 @@ func checkDestination(ctx context.Context, cfg *config, name, label string, send
 			return err
 		}
 		fmt.Printf("  %s: test message sent to %s\n", label, d.UserID)
+	}
+	return nil
+}
+
+// checkDiscordDestination checks one Discord destination's token, and with
+// sendTest also sends it a test message.
+func checkDiscordDestination(ctx context.Context, cfg *config, name, label string, sendTest bool) error {
+	_, d, err := cfg.discordDestination(name)
+	if err != nil {
+		return err
+	}
+	token, source, err := cfg.discordToken(name, d)
+	if err != nil {
+		return err
+	}
+	n := newDiscord(token, d)
+	bot, err := n.whoami(ctx)
+	if err != nil {
+		return fmt.Errorf("token %s from %s: check failed: %w", maskToken(token), source, err)
+	}
+	fmt.Printf("  %s: messages %s as bot %q (token %s from %s)\n", label, n.recipient(), bot, maskToken(token), source)
+	if sendTest {
+		if err := n.send(ctx, "fox test message: Discord destination "+name+" is set up."); err != nil {
+			return err
+		}
+		fmt.Printf("  %s: test message sent to %s\n", label, n.recipient())
 	}
 	return nil
 }

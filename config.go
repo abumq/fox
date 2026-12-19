@@ -24,8 +24,9 @@ type config struct {
 	GitHubRepo string `yaml:"github_repo"` // OWNER/NAME
 	// ApprovalCheck names the status check shown in the approval column of
 	// prchecks and stackstatus. Empty leaves the column blank.
-	ApprovalCheck string      `yaml:"approval_check"`
-	Slack         slackConfig `yaml:"slack"`
+	ApprovalCheck string        `yaml:"approval_check"`
+	Slack         slackConfig   `yaml:"slack"`
+	Discord       discordConfig `yaml:"discord"`
 
 	path  string
 	found bool // false when the file does not exist
@@ -50,30 +51,80 @@ type slackDestination struct {
 
 func (s slackConfig) destNames() []string { return slices.Sorted(maps.Keys(s.Destinations)) }
 
-// destination returns the named destination, or the default one for "".
-func (c *config) destination(name string) (string, slackDestination, error) {
-	s := c.Slack
-	names := s.destNames()
+type discordConfig struct {
+	Enabled bool `yaml:"enabled"`
+	// Default names the destination used when --dest is not given. With a
+	// single destination it can be left out.
+	Default      string                        `yaml:"default"`
+	Destinations map[string]discordDestination `yaml:"destinations"`
+}
+
+// discordDestination is one place Discord messages go: a bot, by its
+// token, and either a user it DMs or a channel it posts in.
+type discordDestination struct {
+	UserID      string `yaml:"user_id"`
+	ChannelID   string `yaml:"channel_id"`
+	TokenSource string `yaml:"token_source"`
+}
+
+func (s discordConfig) destNames() []string { return slices.Sorted(maps.Keys(s.Destinations)) }
+
+// pickDest returns the named destination, or for "" the default one, or the
+// only one when there is no default. service names it in errors ("Slack")
+// and key is its section in the config file ("slack").
+func pickDest[D any](service, key, path, def, name string, dests map[string]D) (string, D, error) {
+	var zero D
+	names := slices.Sorted(maps.Keys(dests))
 	if len(names) == 0 {
-		return "", slackDestination{}, fmt.Errorf("no Slack destinations: add one under slack.destinations in %s", c.path)
+		return "", zero, fmt.Errorf("no %s destinations: add one under %s.destinations in %s", service, key, path)
 	}
 	if name == "" {
-		name = s.Default
+		name = def
 		if name == "" && len(names) == 1 {
 			name = names[0]
 		}
 		if name == "" {
-			return "", slackDestination{}, fmt.Errorf("no default Slack destination: set slack.default in %s, or pass --dest (%s)", c.path, strings.Join(names, ", "))
+			return "", zero, fmt.Errorf("no default %s destination: set %s.default in %s, or pass --dest (%s)", service, key, path, strings.Join(names, ", "))
 		}
 	}
-	d, ok := s.Destinations[name]
+	d, ok := dests[name]
+	if !ok {
+		return "", zero, fmt.Errorf("no %s destination %q in %s; there is %s", service, name, path, strings.Join(names, ", "))
+	}
+	return name, d, nil
+}
+
+// destination returns the named Slack destination, or the default one for "".
+func (c *config) destination(name string) (string, slackDestination, error) {
+	name, d, err := pickDest("Slack", "slack", c.path, c.Slack.Default, name, c.Slack.Destinations)
 	switch {
-	case !ok:
-		return "", slackDestination{}, fmt.Errorf("no Slack destination %q in %s; there is %s", name, c.path, strings.Join(names, ", "))
+	case err != nil:
+		return "", slackDestination{}, err
 	case d.UserID == "":
 		return "", slackDestination{}, fmt.Errorf("slack.destinations.%s.user_id is not set", name)
 	case !slackIDRe.MatchString(d.UserID):
 		return "", slackDestination{}, fmt.Errorf("slack.destinations.%s.user_id %q is not a Slack user or channel ID, such as U0123456789", name, d.UserID)
+	}
+	return name, d, nil
+}
+
+// discordDestination returns the named Discord destination, or the default
+// one for "".
+func (c *config) discordDestination(name string) (string, discordDestination, error) {
+	name, d, err := pickDest("Discord", "discord", c.path, c.Discord.Default, name, c.Discord.Destinations)
+	if err != nil {
+		return "", discordDestination{}, err
+	}
+	key := "discord.destinations." + name
+	switch {
+	case d.UserID == "" && d.ChannelID == "":
+		return "", discordDestination{}, fmt.Errorf("%s needs user_id (a DM) or channel_id", key)
+	case d.UserID != "" && d.ChannelID != "":
+		return "", discordDestination{}, fmt.Errorf("%s has both user_id and channel_id; keep one", key)
+	case d.UserID != "" && !discordIDRe.MatchString(d.UserID):
+		return "", discordDestination{}, fmt.Errorf("%s.user_id %q is not a Discord ID, such as 123456789012345678", key, d.UserID)
+	case d.ChannelID != "" && !discordIDRe.MatchString(d.ChannelID):
+		return "", discordDestination{}, fmt.Errorf("%s.channel_id %q is not a Discord ID, such as 123456789012345678", key, d.ChannelID)
 	}
 	return name, d, nil
 }
@@ -134,6 +185,36 @@ func (c *config) slackToken(name string, d slackDestination) (token, path string
 	path = c.resolvePath(d.TokenSource)
 	token, err = readTokenFile(path)
 	return token, path, err
+}
+
+// discordToken reads a Discord destination's bot token from its
+// token_source file and returns it with that file's path.
+func (c *config) discordToken(name string, d discordDestination) (token, path string, err error) {
+	if d.TokenSource == "" {
+		return "", "", fmt.Errorf("discord.destinations.%s.token_source is not set", name)
+	}
+	path = c.resolvePath(d.TokenSource)
+	token, err = readTokenFile(path)
+	return token, path, err
+}
+
+// newDiscordNotifier returns a notifier for the named Discord destination,
+// or the default one for "". It returns nil, nil when Discord is off.
+func (c *config) newDiscordNotifier(dest string) (*discordNotifier, error) {
+	if !c.Discord.Enabled {
+		return nil, nil
+	}
+	name, d, err := c.discordDestination(dest)
+	if err != nil {
+		return nil, err
+	}
+	token, _, err := c.discordToken(name, d)
+	if err != nil {
+		return nil, err
+	}
+	n := newDiscord(token, d)
+	n.dest = name
+	return n, nil
 }
 
 // newSlackNotifier returns a notifier for the named destination, or the

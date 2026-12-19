@@ -52,3 +52,10 @@ func TestSlackIDRe(t *testing.T) {
 		}
 	}
 }
+
+func TestReadMessageDiscordLimit(t *testing.T) {
+	_, err := readMessage(nil, strings.NewReader(strings.Repeat("x", maxDiscordText+1)), maxDiscordText, "Discord")
+	if err == nil || !strings.Contains(err.Error(), "Discord's limit of 2000") {
+		t.Errorf("err = %v", err)
+	}
+}

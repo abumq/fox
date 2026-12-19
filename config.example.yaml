@@ -48,3 +48,31 @@ slack:
     personal:
       user_id: U0987654321
       token_source: ~/.config/fox/slack-bot-token-personal
+
+discord:
+  # Turns Discord on for fox: the message `fox prchecks` sends when every PR
+  # passes, and `fox discord <message>`. Nothing is sent when this is false.
+  enabled: false
+
+  # The destination used when --dest is not given. With a single
+  # destination it can be left out.
+  default: home
+
+  # Where messages go, by name: `fox discord --dest NAME` and
+  # `fox prchecks --discord-dest NAME` pick one. Each destination has one of:
+  #
+  #   user_id: a Discord user ID for a DM from the bot. The bot can DM you
+  #     only while you share a server with it.
+  #   channel_id: a channel ID for the bot to post in. The bot needs the
+  #     View Channel and Send Messages permissions there.
+  #
+  # and token_source: a file holding only the bot token, as for Slack.
+  # Turn on Developer Mode in Discord's settings, then right-click a user
+  # or channel and pick Copy ID. Quote the IDs, as below.
+  destinations:
+    home:
+      user_id: "123456789012345678"
+      token_source: ~/.config/fox/discord-bot-token
+    alerts:
+      channel_id: "876543210987654321"
+      token_source: ~/.config/fox/discord-bot-token

@@ -1,6 +1,6 @@
 # fox
 
-GitHub and Slack helpers built on the `gh` CLI (it reuses your `gh auth`). It works with any GitHub repository and Slack workspace: everything specific to one lives in the config file. It needs Go 1.27+.
+GitHub and Slack helpers built on the `gh` CLI (it reuses your `gh auth`). It works with any GitHub repository, Slack workspace and Discord server: everything specific to one lives in the config file. It needs Go 1.27+.
 
 ```bash
 make install  # -> ~/go/bin/fox
@@ -39,7 +39,7 @@ fox prchecks --once 23078      # one pass; exit 0 passed, 1 failing, 8 pending
 
 Shows a live table of check counts for each PR. It checks one PR per tick, round-robin, so one full pass over the active PRs takes about `--cycle` (default 2m), with at least `--min-step` (default 10s) between `gh` calls. A PR leaves the rotation once its checks pass. A failing PR stays in, so a re-run is picked up. The note column names the failing checks. It takes at most 30 PRs, drops duplicates, and refuses a `--min-step` under 5s. Each check costs about 2 GraphQL points, so one run stays under 720 points an hour at the defaults (out of 5,000 per user), however many PRs it watches. PRs that passed in an earlier run are kept in `~/Library/Caches/fox/prchecks-passed.json` (entries expire after 30 days). On the next run they show ✅ right away, noted "from cache", with "checked" set to when GitHub last reported the pass. The PRs not in the cache are checked first. Then each cached PR is re-checked once, because a new push resets its checks: a PR that no longer passes leaves the cache and goes back into the rotation. `--no-cache` turns the cache off. The approval column shows the status check named by `approval_check` in the config (`--approval-check` overrides it for one run): ✅ with who approved, 🟠 pending, ❌ failed, or empty when the PR has no such check. Who approved comes from one extra `gh pr view` call, made only when the check turns to passed. It lists owners, members and collaborators whose latest review is an approval, which leaves out review bots on plain user accounts. The cache keeps the approvers, so a cached PR costs no extra call. A cancelled check counts as failing: it did not pass, so the PR stays in the rotation and the note names it. Status icons: ⏳ queued, 🔄 checking, 🟠 pending, ❌ failing or cancelled, ✅ passed, 🚫 gh error.
 
-When the config file enables Slack, watch mode sends one message once every PR has passed, with a link to each PR. `--once` never sends, and neither does `--no-notify`. Without a config file, or with `slack.enabled: false`, nothing is sent.
+When the config file enables Slack or Discord, watch mode sends one message on each once every PR has passed, with a link to each PR. `--dest` picks the Slack destination and `--discord-dest` the Discord one. `--once` never sends, and neither does `--no-notify`. Without a config file, or with both services off, nothing is sent.
 
 ### `slack`
 
@@ -52,19 +52,33 @@ git log -5 --oneline | fox slack             # the message from stdin (or pass -
 
 Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox prchecks --dest NAME` picks where the all-passed message goes. `fox slack` sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters. It prints the ID it sent to.
 
+### `discord`
+
+```bash
+fox discord "Deploy finished"                        # the default destination
+fox discord --dest alerts "Deploy finished"          # another destination, by name
+fox discord --to-user 123456789012345678 "hello"     # DM another user, through the same bot
+fox discord --to-channel 876543210987654321 "hello"  # post in another channel
+git log -5 --oneline | fox discord                   # the message from stdin (or pass -)
+```
+
+It works like `fox slack`, with destinations under `discord.destinations`. Each has a bot token (`token_source`) and either `user_id`, for a DM from the bot, or `channel_id`. It needs `discord.enabled: true`. IDs are Discord's numeric IDs: turn on Developer Mode in Discord's settings, then right-click a user or channel and pick Copy ID. The text is Discord markdown, up to 2,000 characters. Mentions in it never ping anyone, and links show no preview.
+
+To set up a bot: create an application in the Discord Developer Portal, add a bot, copy its token into the token file, and invite it to a server with the `bot` scope and the Send Messages permission. A bot can DM you only while you share a server with it.
+
 ### `config`
 
 ```bash
 fox config init               # write the template to ~/.config/fox/config.yaml (mode 600)
 fox config path               # print where the config lives
-fox config check              # validate it: repo, approval check, every Slack destination's token (sends nothing)
-fox config check --dest work  # only one destination
+fox config check              # validate it: repo, approval check, every Slack and Discord destination's token (sends nothing)
+fox config check --dest work  # only destinations with this name
 fox config check --send-test  # also send a test message to each destination checked
 ```
 
 The template is [config.example.yaml](config.example.yaml). The real file lives outside the repo, under `$XDG_CONFIG_HOME` or `~/.config` (or `$FOX_CONFIG`), and `config.yaml` is git-ignored here in case a copy lands in the repo.
 
-Keeping the bot token safe:
+Keeping the bot tokens safe (Slack and Discord alike):
 - **The config never holds a token.** Each destination's `token_source` points at a file that holds only the token, and that's the only way to give it. fox reads the file itself and runs no shell or other program to get the token.
 - **The token file must be `chmod 600`** and contain the bare token. A `KEY=value` line is refused, so pointing it at a shell file by mistake fails clearly.
 - **The token is never printed.** `config check` shows only its first and last characters, and errors never include it.
@@ -87,10 +101,11 @@ It is one `package main`, one file per concern:
 | `main.go` | command list, dispatch, exit codes |
 | `gh.go` | `gh()` runs the CLI and decodes JSON; `-R` handling; PR URL parsing |
 | `table.go` | markdown table that aligns emoji (plain tables use `text/tabwriter`) |
-| `config.go` | config file location, loading, repo and Slack token |
+| `config.go` | config file location, loading, repo, Slack and Discord destinations and tokens |
 | `cache.go` | the cache of passed PRs |
 | `slack.go` | Slack Web API client |
-| `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `configcmd.go` | one file per command |
+| `discord.go` | Discord REST API client |
+| `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `discordcmd.go`, `configcmd.go` | one file per command |
 
 ## Adding a command
 

@@ -67,7 +67,7 @@ func TestSlackWhoami(t *testing.T) {
 }
 
 func TestAllPassedMessage(t *testing.T) {
-	got := allPassedMessage([]*watchedPR{{repo: "a/b", number: 1}, {repo: "a/b", number: 22}})
+	got := allPassedMessage([]*watchedPR{{repo: "a/b", number: 1}, {repo: "a/b", number: 22}}, slackLink)
 	want := "✅ All 2 PRs passed their checks:\n• <https://github.com/a/b/pull/1|a/b#1>\n• <https://github.com/a/b/pull/22|a/b#22>"
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

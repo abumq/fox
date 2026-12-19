@@ -216,8 +216,9 @@ func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	minStep := fs.Duration("min-step", 10*time.Second, fmt.Sprintf("minimum delay between two gh calls (at least %s)", minStepFloor))
 	once := fs.Bool("once", false, "check every PR once and exit: 0 all passed, 1 failing or cancelled, 8 pending")
 	noCache := fs.Bool("no-cache", false, "ignore and do not update the cache of passed PRs")
-	noNotify := fs.Bool("no-notify", false, "do not send the Slack message set up in the config file")
+	noNotify := fs.Bool("no-notify", false, "do not send the Slack or Discord message set up in the config file")
 	dest := fs.String("dest", "", "Slack destination for the all-passed message (default slack.default)")
+	discordDest := fs.String("discord-dest", "", "Discord destination for the all-passed message (default discord.default)")
 	approvalCheckArg := fs.String("approval-check", "", "status check shown in the approval column (default approval_check from the config); empty leaves the column blank")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -262,7 +263,7 @@ func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	}
 	p.order = checkOrder(prs)
 	if !*once && !*noNotify {
-		p.setupSlack(cfg, *dest)
+		p.setupNotifiers(cfg, *dest, *discordDest)
 	}
 
 	if *once {
@@ -279,40 +280,71 @@ type poller struct {
 	cache    *passCache   // nil when disabled
 	cacheErr error        // why the cache was disabled, shown in the header
 
-	slack       *slackNotifier // nil when Slack is off
-	slackStatus string         // shown in the header
+	alerts []*alert // one per messaging service in the config file
 }
 
-// setupSlack turns on the "all passed" message when the config file enables
-// it. Without a config file nothing is shown or sent; a config that is
-// enabled but unusable is reported in the header and the run goes on.
-func (p *poller) setupSlack(cfg *config, dest string) {
-	n, err := cfg.newSlackNotifier(dest)
-	switch {
-	case err != nil:
-		p.slackStatus = "Slack off: " + err.Error()
-	case n != nil:
-		p.slack, p.slackStatus = n, "Slack: will message "+n.where()+" when all PRs pass"
+// notifier sends a message to one configured destination.
+type notifier interface {
+	send(ctx context.Context, text string) error
+	where() string
+}
+
+// alert is the "all passed" message on one messaging service.
+type alert struct {
+	service string // "Slack" or "Discord"
+	n       notifier
+	link    func(url, text string) string // a link in the service's markup
+	status  string                        // shown in the header
+}
+
+// setupNotifiers turns on the "all passed" message for each messaging
+// service the config file enables. Without a config file nothing is shown or
+// sent; a service that is enabled but unusable is reported in the header and
+// the run goes on.
+func (p *poller) setupNotifiers(cfg *config, slackDest, discordDest string) {
+	if n, err := cfg.newSlackNotifier(slackDest); err != nil || n != nil {
+		p.addAlert("Slack", slackLink, n, err)
+	}
+	if n, err := cfg.newDiscordNotifier(discordDest); err != nil || n != nil {
+		p.addAlert("Discord", discordLink, n, err)
 	}
 }
 
-// notifyAllPassed sends the Slack message once every PR has passed.
+// addAlert adds a service's alert, or with err the reason it is off.
+func (p *poller) addAlert(service string, link func(url, text string) string, n notifier, err error) {
+	a := &alert{service: service, link: link}
+	if err != nil {
+		a.status = service + " off: " + err.Error()
+	} else {
+		a.n, a.status = n, service+": will message "+n.where()+" when all PRs pass"
+	}
+	p.alerts = append(p.alerts, a)
+}
+
+// notifyAllPassed sends the message on each service once every PR has passed.
 func (p *poller) notifyAllPassed(ctx context.Context) {
-	if p.slack == nil {
-		return
+	for _, a := range p.alerts {
+		if a.n == nil {
+			continue
+		}
+		if err := a.n.send(ctx, allPassedMessage(p.prs, a.link)); err != nil {
+			a.status = a.service + " message failed: " + err.Error()
+			continue
+		}
+		a.status = a.service + ": message sent to " + a.n.where()
 	}
-	if err := p.slack.send(ctx, allPassedMessage(p.prs)); err != nil {
-		p.slackStatus = "Slack message failed: " + err.Error()
-		return
-	}
-	p.slackStatus = "Slack: message sent to " + p.slack.where()
 }
 
-func allPassedMessage(prs []*watchedPR) string {
+func slackLink(url, text string) string { return "<" + url + "|" + text + ">" }
+
+// discordLink wraps the URL in <> so Discord shows no preview for it.
+func discordLink(url, text string) string { return "[" + text + "](<" + url + ">)" }
+
+func allPassedMessage(prs []*watchedPR, link func(url, text string) string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "✅ All %d PRs passed their checks:", len(prs))
 	for _, pr := range prs {
-		fmt.Fprintf(&b, "\n• <%s|%s#%d>", prURL(pr.repo, pr.number), pr.repo, pr.number)
+		fmt.Fprintf(&b, "\n• %s", link(prURL(pr.repo, pr.number), fmt.Sprintf("%s#%d", pr.repo, pr.number)))
 	}
 	return b.String()
 }
@@ -459,8 +491,8 @@ func (p *poller) renderStatus(w io.Writer) {
 	if p.cacheErr != nil {
 		fmt.Fprintf(w, "Cache disabled: %v\n", p.cacheErr)
 	}
-	if p.slackStatus != "" {
-		fmt.Fprintln(w, p.slackStatus)
+	for _, a := range p.alerts {
+		fmt.Fprintln(w, a.status)
 	}
 }
 
