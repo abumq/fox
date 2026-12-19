@@ -4,6 +4,8 @@ GitHub and Slack helpers built on the `gh` CLI (it reuses your `gh auth`). It wo
 
 ```bash
 make install  # -> ~/go/bin/fox
+# or, without a checkout:
+go install github.com/abumq/fox/cmd/fox@latest
 fox           # list commands
 fox <cmd> -h  # flags for one command
 ```
@@ -76,7 +78,7 @@ fox config check --dest work  # only destinations with this name
 fox config check --send-test  # also send a test message to each destination checked
 ```
 
-The template is [config.example.yaml](config.example.yaml). The real file lives outside the repo, under `$XDG_CONFIG_HOME` or `~/.config` (or `$FOX_CONFIG`), and `config.yaml` is git-ignored here in case a copy lands in the repo.
+The template is [config.example.yaml](cmd/fox/config.example.yaml). The real file lives outside the repo, under `$XDG_CONFIG_HOME` or `~/.config` (or `$FOX_CONFIG`), and `config.yaml` is git-ignored here in case a copy lands in the repo.
 
 Keeping the bot tokens safe (Slack and Discord alike):
 - **The config never holds a token.** Each destination's `token_source` points at a file that holds only the token, and that's the only way to give it. fox reads the file itself and runs no shell or other program to get the token.
@@ -94,7 +96,7 @@ Shows the base, review decision, merge state and approval check (`approval_check
 
 ## Layout
 
-It is one `package main`, one file per concern:
+The sources are in `cmd/fox/`, one `package main` with one file per concern (tests sit next to their file). `go.mod`, the `Makefile` and this README are at the top.
 
 | file | what |
 | --- | --- |
@@ -109,7 +111,7 @@ It is one `package main`, one file per concern:
 
 ## Adding a command
 
-Write `foo.go`:
+Write `cmd/fox/foo.go`:
 
 ```go
 func runFoo(ctx context.Context, fs *flag.FlagSet, args []string) error {
@@ -133,4 +135,4 @@ func runFoo(ctx context.Context, fs *flag.FlagSet, args []string) error {
 }
 ```
 
-Then add `{"foo", "Does foo", "[flags] <arg>", runFoo}` to `commands` in `main.go`. Return `exitError{code, msg}` for a specific exit code. Once the files get crowded, move the `gh` helpers into `internal/gh`.
+Then add `{"foo", "Does foo", "[flags] <arg>", runFoo}` to `commands` in `cmd/fox/main.go`. Return `exitError{code, msg}` for a specific exit code. Once the files get crowded, move the `gh` helpers into `internal/gh` (an `internal/` folder at the top).

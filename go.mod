@@ -1,4 +1,4 @@
-module fox
+module github.com/abumq/fox
 
 go 1.27
 
