@@ -1,5 +1,5 @@
-// Command fox watches your pull requests and messages you when they're
-// ready. It runs on top of the gh CLI and sends Slack and Discord messages.
+// Command fox is a small command-line toolbox for everyday tasks, such as
+// keeping an eye on pull requests or sending a quick message.
 //
 // To add a command, write a run function in its own file and add it to
 // commands below.
@@ -98,7 +98,7 @@ func run(ctx context.Context, args []string) int {
 
 func printHelp(w io.Writer) {
 	v, _ := buildVersion()
-	fmt.Fprintf(w, "fox %s: watches your pull requests and messages you when they're ready.\n\nUsage: fox <command> [flags] [args]\n\nCommands:\n", v)
+	fmt.Fprintf(w, "fox %s: a small command-line toolbox for everyday tasks.\n\nUsage: fox <command> [flags] [args]\n\nCommands:\n", v)
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-14s %s\n", c.name, c.summary)
 	}

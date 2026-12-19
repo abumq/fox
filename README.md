@@ -1,10 +1,6 @@
 # fox
 
-A command-line tool that watches your pull requests and messages you when they're ready.
-
-- `fox prchecks 123 124`: follow the CI checks of PRs live, and get a message when they all pass.
-- `fox stackstatus PROJ-123`: see where every PR for a ticket stands.
-- `fox slack "done"`, `fox discord "done"`: message yourself or a channel from a script.
+A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests or sending a quick message. I've made it open source in the hope that someone else finds it useful.
 
 ```bash
 go install github.com/abumq/fox/cmd/fox@latest   # or, in a checkout: make install
