@@ -1,8 +1,8 @@
 // Command fox is a small command-line toolbox for everyday tasks, such as
 // keeping an eye on pull requests or sending a quick message.
 //
-// To add a command, write a run function in its own file and add it to
-// commands below.
+// Each service keeps its commands in its own package under internal/; this
+// package only lists them and wires in the config file.
 package main
 
 import (
@@ -15,6 +15,12 @@ import (
 	"os/signal"
 	"slices"
 	"syscall"
+
+	"github.com/abumq/fox/internal/cli"
+	"github.com/abumq/fox/internal/config"
+	"github.com/abumq/fox/internal/discord"
+	"github.com/abumq/fox/internal/github"
+	"github.com/abumq/fox/internal/slack"
 )
 
 type command struct {
@@ -24,25 +30,46 @@ type command struct {
 }
 
 var commands = []command{
-	{"prchecks", "Watch the CI checks of PRs until they all pass", "[flags] <pr|url>...", runPRChecks},
-	{"stackstatus", "Show review/merge/approval state of the PRs whose title has a key", "[flags] <ticket-key>", runStackStatus},
-	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file", runSlack},
-	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file", runDiscord},
+	{"prchecks", "Watch the CI checks of PRs until they all pass", "[flags] <pr|url>...",
+		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
+			return github.RunPRChecks(ctx, fs, args, loadGitHub)
+		}},
+	{"stackstatus", "Show review/merge/approval state of the PRs whose title has a key", "[flags] <ticket-key>",
+		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
+			return github.RunStackStatus(ctx, fs, args, loadGitHub)
+		}},
+	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file",
+		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
+			return slack.Run(ctx, fs, args, func() (slack.Config, error) {
+				f, err := config.LoadUser()
+				if err != nil {
+					return slack.Config{}, err
+				}
+				return f.Slack, nil
+			})
+		}},
+	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file",
+		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
+			return discord.Run(ctx, fs, args, func() (discord.Config, error) {
+				f, err := config.LoadUser()
+				if err != nil {
+					return discord.Config{}, err
+				}
+				return f.Discord, nil
+			})
+		}},
 	{"version", "Print the version of fox", "", runVersion},
 	{"config", "Create or check the config file (repository, Slack, Discord)", "init|path|check [--dest NAME] [--send-test]", runConfig},
 }
 
-// errUsage makes main print the command's usage and exit 2. Wrap it to add
-// a message: fmt.Errorf("%w: ...", errUsage).
-var errUsage = errors.New("usage error")
-
-// exitError ends the program with a specific exit code.
-type exitError struct {
-	code int
-	msg  string
+// loadGitHub reads the config file for the GitHub commands.
+func loadGitHub() (*github.Env, error) {
+	f, err := config.LoadUser()
+	if err != nil {
+		return nil, err
+	}
+	return &github.Env{Config: f.GitHub(), Notifiers: f.Notifiers}, nil
 }
-
-func (e exitError) Error() string { return e.msg }
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -75,17 +102,17 @@ func run(ctx context.Context, args []string) int {
 	}
 
 	err := c.run(ctx, fs, args[1:])
-	if ee, ok := errors.AsType[exitError](err); ok {
-		fmt.Fprintf(os.Stderr, "fox %s: %s\n", c.name, ee.msg)
-		return ee.code
+	if ee, ok := errors.AsType[cli.ExitError](err); ok {
+		fmt.Fprintf(os.Stderr, "fox %s: %s\n", c.name, ee.Msg)
+		return ee.Code
 	}
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
 		return 0
 	case errors.Is(err, context.Canceled):
 		return 130
-	case errors.Is(err, errUsage):
-		if err != errUsage {
+	case errors.Is(err, cli.ErrUsage):
+		if err != cli.ErrUsage {
 			fmt.Fprintf(os.Stderr, "fox %s: %v\n", c.name, err)
 		}
 		fmt.Fprintf(os.Stderr, "Usage: fox %s %s\n", c.name, c.usage)

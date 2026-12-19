@@ -112,21 +112,6 @@ fox stackstatus PROJ-123
 
 Shows the base, review decision, merge state and approval check (`approval_check`, as in `prchecks`) of every open PR that has the key in its title, up to the 30 most recent (it warns when it leaves some out). Flags: `--state`, `--approval-check`.
 
-## Layout
-
-The sources are in `cmd/fox/`, one `package main` with one file per concern (tests sit next to their file). `go.mod`, the `Makefile` and this README are at the top.
-
-| file | what |
-| --- | --- |
-| `main.go` | command list, dispatch, exit codes |
-| `gh.go` | `gh()` runs the CLI and decodes JSON; `-R` handling; PR URL parsing |
-| `table.go` | markdown table that aligns emoji (plain tables use `text/tabwriter`) |
-| `config.go` | config file location, loading, repo, Slack and Discord destinations and tokens |
-| `cache.go` | the cache of passed PRs |
-| `slack.go` | Slack Web API client |
-| `discord.go` | Discord REST API client |
-| `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `discordcmd.go`, `configcmd.go`, `version.go` | one file per command |
-
 ## Releasing
 
 Commit and push to main, then:
@@ -144,22 +129,23 @@ Each checks that main is clean and pushed and that the tag is new, runs the test
 
 ## Adding a command
 
-Write `cmd/fox/foo.go`:
+Put it in the package of the service it belongs to, for example `internal/github/foo.go`:
 
 ```go
-func runFoo(ctx context.Context, fs *flag.FlagSet, args []string) error {
+// RunFoo is fox foo. load reads the config file.
+func RunFoo(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*Env, error)) error {
 	repo := repoFlag(fs)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errUsage
+		return cli.ErrUsage
 	}
-	cfg, err := loadUserConfig()
+	env, err := load()
 	if err != nil {
 		return err
 	}
-	r, err := resolveRepo(*repo, cfg)
+	r, err := ResolveRepo(*repo, env.Config)
 	if err != nil {
 		return err
 	}
@@ -168,7 +154,7 @@ func runFoo(ctx context.Context, fs *flag.FlagSet, args []string) error {
 }
 ```
 
-Then add `{"foo", "Does foo", "[flags] <arg>", runFoo}` to `commands` in `cmd/fox/main.go`. Return `exitError{code, msg}` for a specific exit code. Once the files get crowded, move the `gh` helpers into `internal/gh` (an `internal/` folder at the top).
+Then add it to `commands` in `cmd/fox/main.go`, next to `prchecks`. Return `cli.ExitError{Code: 3, Msg: "..."}` for a specific exit code. A new service, such as Telegram, gets its own `internal/telegram/` package, a section type in `config.File` and its commands in `main.go`.
 
 ## License
 

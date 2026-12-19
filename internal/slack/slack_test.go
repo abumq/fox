@@ -1,4 +1,4 @@
-package main
+package slack
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 )
 
 // fakeSlack answers Web API calls and records the last request.
-func fakeSlack(t *testing.T, reply string) (*slackNotifier, *map[string]any, *http.Request) {
+func fakeSlack(t *testing.T, reply string) (*Client, *map[string]any, *http.Request) {
 	t.Helper()
 	var body map[string]any
 	var last http.Request
@@ -23,14 +23,14 @@ func fakeSlack(t *testing.T, reply string) (*slackNotifier, *map[string]any, *ht
 		w.Write([]byte(reply))
 	}))
 	t.Cleanup(srv.Close)
-	n := newSlack("xoxb-secret-token", "U09TEST")
+	n := New("xoxb-secret-token", "U09TEST")
 	n.baseURL = srv.URL + "/api/"
 	return n, &body, &last
 }
 
 func TestSlackSend(t *testing.T) {
 	n, body, req := fakeSlack(t, `{"ok":true}`)
-	if err := n.send(context.Background(), "hello"); err != nil {
+	if err := n.Send(context.Background(), "hello"); err != nil {
 		t.Fatal(err)
 	}
 	if req.URL.Path != "/api/chat.postMessage" {
@@ -46,7 +46,7 @@ func TestSlackSend(t *testing.T) {
 
 func TestSlackErrorReply(t *testing.T) {
 	n, _, _ := fakeSlack(t, `{"ok":false,"error":"channel_not_found"}`)
-	err := n.send(context.Background(), "hello")
+	err := n.Send(context.Background(), "hello")
 	if err == nil || !strings.Contains(err.Error(), "channel_not_found") {
 		t.Fatalf("err = %v, want channel_not_found", err)
 	}
@@ -57,7 +57,7 @@ func TestSlackErrorReply(t *testing.T) {
 
 func TestSlackWhoami(t *testing.T) {
 	n, _, req := fakeSlack(t, `{"ok":true,"team":"Acme","user":"fox_bot"}`)
-	team, bot, err := n.whoami(context.Background())
+	team, bot, err := n.WhoAmI(context.Background())
 	if err != nil || team != "Acme" || bot != "fox_bot" {
 		t.Errorf("got %q, %q, %v", team, bot, err)
 	}
@@ -66,10 +66,8 @@ func TestSlackWhoami(t *testing.T) {
 	}
 }
 
-func TestAllPassedMessage(t *testing.T) {
-	got := allPassedMessage([]*watchedPR{{repo: "a/b", number: 1}, {repo: "a/b", number: 22}}, slackLink)
-	want := "✅ All 2 PRs passed their checks:\n• <https://github.com/a/b/pull/1|a/b#1>\n• <https://github.com/a/b/pull/22|a/b#22>"
-	if got != want {
-		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+func TestSlackLink(t *testing.T) {
+	if got := New("t", "U1").Link("https://x/1", "a/b#1"); got != "<https://x/1|a/b#1>" {
+		t.Errorf("got %q", got)
 	}
 }

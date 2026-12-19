@@ -1,4 +1,6 @@
-package main
+// Package slack sends messages with a Slack bot token: the client, the
+// slack section of the config file, and the fox slack command.
+package slack
 
 import (
 	"bytes"
@@ -10,8 +12,8 @@ import (
 	"time"
 )
 
-// slackNotifier posts messages with a Slack bot token through the Web API.
-type slackNotifier struct {
+// Client posts messages with a Slack bot token through the Web API.
+type Client struct {
 	dest    string // destination name in the config file
 	token   string
 	channel string // user ID for a DM from the bot, or a channel ID
@@ -19,8 +21,9 @@ type slackNotifier struct {
 	client  *http.Client
 }
 
-func newSlack(token, channel string) *slackNotifier {
-	return &slackNotifier{
+// New returns a client that sends to channel, a user or channel ID.
+func New(token, channel string) *Client {
+	return &Client{
 		token:   token,
 		channel: channel,
 		baseURL: "https://slack.com/api/",
@@ -30,7 +33,7 @@ func newSlack(token, channel string) *slackNotifier {
 
 // call POSTs a JSON body to a Web API method and decodes the reply into out.
 // Slack answers HTTP 200 with "ok": false on most errors.
-func (s *slackNotifier) call(ctx context.Context, method string, body, out any) error {
+func (s *Client) call(ctx context.Context, method string, body, out any) error {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return err
@@ -71,16 +74,19 @@ func (s *slackNotifier) call(ctx context.Context, method string, body, out any) 
 	return nil
 }
 
-// where names the destination and who gets the messages, for status lines.
-func (s *slackNotifier) where() string {
+// Where names the destination and who gets the messages, for status lines.
+func (s *Client) Where() string {
 	if s.dest == "" {
 		return s.channel
 	}
 	return s.dest + " (" + s.channel + ")"
 }
 
-// send posts text, in Slack mrkdwn, to the configured user or channel.
-func (s *slackNotifier) send(ctx context.Context, text string) error {
+// Link formats a link in Slack mrkdwn.
+func (s *Client) Link(url, text string) string { return "<" + url + "|" + text + ">" }
+
+// Send posts text, in Slack mrkdwn, to the configured user or channel.
+func (s *Client) Send(ctx context.Context, text string) error {
 	return s.call(ctx, "chat.postMessage", map[string]any{
 		"channel":      s.channel,
 		"text":         text,
@@ -88,8 +94,8 @@ func (s *slackNotifier) send(ctx context.Context, text string) error {
 	}, nil)
 }
 
-// whoami checks the token without sending anything.
-func (s *slackNotifier) whoami(ctx context.Context) (team, bot string, err error) {
+// WhoAmI checks the token without sending anything.
+func (s *Client) WhoAmI(ctx context.Context) (team, bot string, err error) {
 	var r struct {
 		Team string `json:"team"`
 		User string `json:"user"`

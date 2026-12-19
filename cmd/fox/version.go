@@ -7,6 +7,8 @@ import (
 	"runtime"
 	"runtime/debug"
 	"strings"
+
+	"github.com/abumq/fox/internal/cli"
 )
 
 // version overrides the version read from the build info, for builds made
@@ -57,7 +59,7 @@ func runVersion(_ context.Context, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	if fs.NArg() > 0 {
-		return errUsage
+		return cli.ErrUsage
 	}
 	fmt.Println(versionLine())
 	return nil

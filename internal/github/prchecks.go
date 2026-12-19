@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"cmp"
@@ -12,6 +12,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/abumq/fox/internal/cli"
+	"github.com/abumq/fox/internal/notify"
 )
 
 // Status icons. Each is one wide emoji codepoint so displayWidth stays exact.
@@ -201,7 +204,7 @@ func (pr *watchedPR) refresh(ctx context.Context, approvalCheck string) {
 // at roughly 1,440 points an hour out of the 5,000 a user gets.
 const minStepFloor = 5 * time.Second
 
-// runPRChecks polls one PR at a time, round-robin, so that a full sweep takes
+// RunPRChecks is fox prchecks. It polls one PR at a time, round-robin, so that a full sweep takes
 // about --cycle however many PRs are watched, never faster than --min-step
 // per gh call. The request rate therefore depends on the flags, not on the
 // number of PRs. A PR leaves the rotation once all its checks pass; a failing
@@ -210,7 +213,9 @@ const minStepFloor = 5 * time.Second
 // PRs that passed in an earlier run are read from a cache file and shown as
 // passed straight away. The PRs not in the cache are checked first, then each
 // cached one is re-checked once, because a new push resets its checks.
-func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
+//
+// load reads the config file.
+func RunPRChecks(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*Env, error)) error {
 	repo := repoFlag(fs)
 	cycle := fs.Duration("cycle", 2*time.Minute, "target time for one sweep over all active PRs")
 	minStep := fs.Duration("min-step", 10*time.Second, fmt.Sprintf("minimum delay between two gh calls (at least %s)", minStepFloor))
@@ -224,25 +229,26 @@ func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		return err
 	}
 	if fs.NArg() == 0 {
-		return errUsage
+		return cli.ErrUsage
 	}
 	if *minStep < minStepFloor {
-		return fmt.Errorf("%w: --min-step must be at least %s", errUsage, minStepFloor)
+		return fmt.Errorf("%w: --min-step must be at least %s", cli.ErrUsage, minStepFloor)
 	}
 
-	cfg, err := loadUserConfig()
+	env, err := load()
 	if err != nil {
 		return err
 	}
+	cfg := env.Config
 
 	var prs []*watchedPR
 	for _, a := range fs.Args() {
 		r, n, err := parsePRRef(a)
 		if err != nil {
-			return fmt.Errorf("%w: %v", errUsage, err)
+			return fmt.Errorf("%w: %v", cli.ErrUsage, err)
 		}
 		if r == "" { // a bare number: only a URL names its own repo
-			if r, err = resolveRepo(*repo, cfg); err != nil {
+			if r, err = ResolveRepo(*repo, cfg); err != nil {
 				return err
 			}
 		}
@@ -253,7 +259,7 @@ func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
 		prs = append(prs, pr)
 	}
 	if len(prs) > maxPRs {
-		return fmt.Errorf("%w: at most %d PRs at a time, got %d", errUsage, maxPRs, len(prs))
+		return fmt.Errorf("%w: at most %d PRs at a time, got %d", cli.ErrUsage, maxPRs, len(prs))
 	}
 
 	p := &poller{prs: prs, approvalCheck: approvalCheck(fs, *approvalCheckArg, cfg)}
@@ -263,7 +269,7 @@ func runPRChecks(ctx context.Context, fs *flag.FlagSet, args []string) error {
 	}
 	p.order = checkOrder(prs)
 	if !*once && !*noNotify {
-		p.setupNotifiers(cfg, *dest, *discordDest)
+		p.setupNotifiers(env.Notifiers(*dest, *discordDest))
 	}
 
 	if *once {
@@ -283,42 +289,27 @@ type poller struct {
 	alerts []*alert // one per messaging service in the config file
 }
 
-// notifier sends a message to one configured destination.
-type notifier interface {
-	send(ctx context.Context, text string) error
-	where() string
-}
-
 // alert is the "all passed" message on one messaging service.
 type alert struct {
-	service string // "Slack" or "Discord"
-	n       notifier
-	link    func(url, text string) string // a link in the service's markup
-	status  string                        // shown in the header
+	service string
+	n       notify.Notifier // nil when the service is on but unusable
+	status  string          // shown in the header
 }
 
 // setupNotifiers turns on the "all passed" message for each messaging
 // service the config file enables. Without a config file nothing is shown or
 // sent; a service that is enabled but unusable is reported in the header and
 // the run goes on.
-func (p *poller) setupNotifiers(cfg *config, slackDest, discordDest string) {
-	if n, err := cfg.newSlackNotifier(slackDest); err != nil || n != nil {
-		p.addAlert("Slack", slackLink, n, err)
+func (p *poller) setupNotifiers(targets []notify.Target) {
+	for _, t := range targets {
+		a := &alert{service: t.Service}
+		if t.Err != nil {
+			a.status = t.Service + " off: " + t.Err.Error()
+		} else {
+			a.n, a.status = t.Notifier, t.Service+": will message "+t.Notifier.Where()+" when all PRs pass"
+		}
+		p.alerts = append(p.alerts, a)
 	}
-	if n, err := cfg.newDiscordNotifier(discordDest); err != nil || n != nil {
-		p.addAlert("Discord", discordLink, n, err)
-	}
-}
-
-// addAlert adds a service's alert, or with err the reason it is off.
-func (p *poller) addAlert(service string, link func(url, text string) string, n notifier, err error) {
-	a := &alert{service: service, link: link}
-	if err != nil {
-		a.status = service + " off: " + err.Error()
-	} else {
-		a.n, a.status = n, service+": will message "+n.where()+" when all PRs pass"
-	}
-	p.alerts = append(p.alerts, a)
 }
 
 // notifyAllPassed sends the message on each service once every PR has passed.
@@ -327,18 +318,13 @@ func (p *poller) notifyAllPassed(ctx context.Context) {
 		if a.n == nil {
 			continue
 		}
-		if err := a.n.send(ctx, allPassedMessage(p.prs, a.link)); err != nil {
+		if err := a.n.Send(ctx, allPassedMessage(p.prs, a.n.Link)); err != nil {
 			a.status = a.service + " message failed: " + err.Error()
 			continue
 		}
-		a.status = a.service + ": message sent to " + a.n.where()
+		a.status = a.service + ": message sent to " + a.n.Where()
 	}
 }
-
-func slackLink(url, text string) string { return "<" + url + "|" + text + ">" }
-
-// discordLink wraps the URL in <> so Discord shows no preview for it.
-func discordLink(url, text string) string { return "[" + text + "](<" + url + ">)" }
 
 func allPassedMessage(prs []*watchedPR, link func(url, text string) string) string {
 	var b strings.Builder
@@ -423,13 +409,13 @@ func (p *poller) checkOnce(ctx context.Context) error {
 	for _, pr := range p.prs {
 		switch pr.icon {
 		case iconFailing, iconError:
-			return exitError{1, "some checks are failing"}
+			return cli.ExitError{Code: 1, Msg: "some checks are failing"}
 		case iconPending:
 			pending = true
 		}
 	}
 	if pending {
-		return exitError{8, "some checks are pending"}
+		return cli.ExitError{Code: 8, Msg: "some checks are pending"}
 	}
 	return nil
 }

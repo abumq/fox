@@ -1,4 +1,4 @@
-package main
+package github
 
 import (
 	"cmp"
@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+
+	"github.com/abumq/fox/internal/cli"
 )
 
 type pullRequest struct {
@@ -50,7 +52,8 @@ func stackApproval(items []rollupItem, check string) string {
 	return cmp.Or(rollupResult(items, check), "?")
 }
 
-func runStackStatus(ctx context.Context, fs *flag.FlagSet, args []string) error {
+// RunStackStatus is fox stackstatus. load reads the config file.
+func RunStackStatus(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*Env, error)) error {
 	repoArg := repoFlag(fs)
 	state := fs.String("state", "open", "PR state: open, closed, merged or all")
 	approvalCheckArg := fs.String("approval-check", "", "status check shown in the APPROVAL column (default approval_check from the config)")
@@ -58,13 +61,14 @@ func runStackStatus(ctx context.Context, fs *flag.FlagSet, args []string) error 
 		return err
 	}
 	if fs.NArg() != 1 {
-		return errUsage
+		return cli.ErrUsage
 	}
-	cfg, err := loadUserConfig()
+	env, err := load()
 	if err != nil {
 		return err
 	}
-	repo, err := resolveRepo(*repoArg, cfg)
+	cfg := env.Config
+	repo, err := ResolveRepo(*repoArg, cfg)
 	if err != nil {
 		return err
 	}

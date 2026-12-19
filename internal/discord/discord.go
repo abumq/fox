@@ -1,4 +1,6 @@
-package main
+// Package discord sends messages with a Discord bot token: the client,
+// the discord section of the config file, and the fox discord command.
+package discord
 
 import (
 	"bytes"
@@ -10,9 +12,9 @@ import (
 	"time"
 )
 
-// discordNotifier posts messages with a Discord bot token through the REST
+// Client posts messages with a Discord bot token through the REST
 // API. It sends to a channel, or to a user by first opening a DM with them.
-type discordNotifier struct {
+type Client struct {
 	dest      string // destination name in the config file
 	token     string
 	userID    string // a DM to this user, when channelID is empty
@@ -21,8 +23,9 @@ type discordNotifier struct {
 	client    *http.Client
 }
 
-func newDiscord(token string, d discordDestination) *discordNotifier {
-	return &discordNotifier{
+// New returns a client that sends to d's user or channel.
+func New(token string, d Destination) *Client {
+	return &Client{
 		token:     token,
 		userID:    d.UserID,
 		channelID: d.ChannelID,
@@ -34,7 +37,7 @@ func newDiscord(token string, d discordDestination) *discordNotifier {
 // call sends a request with a JSON body (nil for none) and decodes the
 // reply into out. Discord reports errors with a non-2xx status and a JSON
 // body holding a message.
-func (d *discordNotifier) call(ctx context.Context, method, path string, body, out any) error {
+func (d *Client) call(ctx context.Context, method, path string, body, out any) error {
 	var r io.Reader
 	if body != nil {
 		data, err := json.Marshal(body)
@@ -79,25 +82,25 @@ func (d *discordNotifier) call(ctx context.Context, method, path string, body, o
 	return nil
 }
 
-// recipient is the user or channel messages go to, for status lines.
-func (d *discordNotifier) recipient() string {
+// Recipient is the user or channel messages go to, for status lines.
+func (d *Client) Recipient() string {
 	if d.channelID != "" {
 		return "channel " + d.channelID
 	}
 	return "user " + d.userID
 }
 
-// where names the destination and who gets the messages, for status lines.
-func (d *discordNotifier) where() string {
+// Where names the destination and who gets the messages, for status lines.
+func (d *Client) Where() string {
 	if d.dest == "" {
-		return d.recipient()
+		return d.Recipient()
 	}
-	return d.dest + " (" + d.recipient() + ")"
+	return d.dest + " (" + d.Recipient() + ")"
 }
 
 // channel returns the channel to post to, opening a DM for a user. Opening
 // a DM that already exists returns it, so this is safe to repeat.
-func (d *discordNotifier) channel(ctx context.Context) (string, error) {
+func (d *Client) channel(ctx context.Context) (string, error) {
 	if d.channelID != "" {
 		return d.channelID, nil
 	}
@@ -110,12 +113,16 @@ func (d *discordNotifier) channel(ctx context.Context) (string, error) {
 	return dm.ID, nil
 }
 
+// Link formats a link in Discord markdown. The URL is wrapped in <> so
+// Discord shows no preview for it.
+func (d *Client) Link(url, text string) string { return "[" + text + "](<" + url + ">)" }
+
 // suppressEmbeds is the message flag that turns off link previews.
 const suppressEmbeds = 1 << 2
 
-// send posts text, in Discord markdown, to the configured user or channel.
+// Send posts text, in Discord markdown, to the configured user or channel.
 // Mentions in the text never ping anyone.
-func (d *discordNotifier) send(ctx context.Context, text string) error {
+func (d *Client) Send(ctx context.Context, text string) error {
 	ch, err := d.channel(ctx)
 	if err != nil {
 		return err
@@ -127,8 +134,8 @@ func (d *discordNotifier) send(ctx context.Context, text string) error {
 	}, nil)
 }
 
-// whoami checks the token without sending anything.
-func (d *discordNotifier) whoami(ctx context.Context) (bot string, err error) {
+// WhoAmI checks the token without sending anything.
+func (d *Client) WhoAmI(ctx context.Context) (bot string, err error) {
 	var u struct {
 		Username string `json:"username"`
 	}

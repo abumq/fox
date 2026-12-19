@@ -1,4 +1,6 @@
-package main
+// Package github holds the fox commands that work on GitHub pull requests,
+// prchecks and stackstatus, and the gh CLI helpers they share.
+package github
 
 import (
 	"bytes"
@@ -15,27 +17,47 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/abumq/fox/internal/cli"
+	"github.com/abumq/fox/internal/notify"
 )
 
 // maxPRs caps how many PRs a command works on in one run.
 const maxPRs = 30
 
-// repoFlag adds -R. Pass its value to resolveRepo.
+// Config is what the GitHub commands read from the config file.
+type Config struct {
+	Repo string // github_repo, as OWNER/NAME
+	// ApprovalCheck names the status check shown in the approval column of
+	// prchecks and stackstatus. Empty leaves the column blank.
+	ApprovalCheck string
+	Path          string // the config file, for error messages
+}
+
+// Env is what the GitHub commands need from outside the package.
+type Env struct {
+	Config Config
+	// Notifiers returns the messaging services to tell when every PR
+	// passes, with their destinations picked by name ("" for the default).
+	Notifiers func(slackDest, discordDest string) []notify.Target
+}
+
+// repoFlag adds -R. Pass its value to ResolveRepo.
 func repoFlag(fs *flag.FlagSet) *string {
 	return fs.String("R", "", "repository OWNER/NAME (default $FOX_REPO, then github_repo in the config file)")
 }
 
 var repoRe = regexp.MustCompile(`^[\w.-]+/[\w.-]+$`)
 
-// resolveRepo picks the repository from -R, then $FOX_REPO, then
+// ResolveRepo picks the repository from -R, then $FOX_REPO, then
 // github_repo in the config file.
-func resolveRepo(flagValue string, cfg *config) (string, error) {
-	repo := cmp.Or(flagValue, os.Getenv("FOX_REPO"), cfg.GitHubRepo)
+func ResolveRepo(flagValue string, cfg Config) (string, error) {
+	repo := cmp.Or(flagValue, os.Getenv("FOX_REPO"), cfg.Repo)
 	if repo == "" {
-		return "", fmt.Errorf("%w: no repository: set github_repo in %s, set $FOX_REPO, or pass -R OWNER/NAME", errUsage, cfg.path)
+		return "", fmt.Errorf("%w: no repository: set github_repo in %s, set $FOX_REPO, or pass -R OWNER/NAME", cli.ErrUsage, cfg.Path)
 	}
 	if !repoRe.MatchString(repo) {
-		return "", fmt.Errorf("%w: repository %q is not OWNER/NAME, such as octocat/hello-world", errUsage, repo)
+		return "", fmt.Errorf("%w: repository %q is not OWNER/NAME, such as octocat/hello-world", cli.ErrUsage, repo)
 	}
 	return repo, nil
 }
@@ -108,4 +130,15 @@ func firstLine(s string) string {
 		}
 	}
 	return ""
+}
+
+// approvalCheck returns the --approval-check flag when it was given, and
+// otherwise approval_check from the config.
+func approvalCheck(fs *flag.FlagSet, flagValue string, cfg Config) string {
+	given := false
+	fs.Visit(func(f *flag.Flag) { given = given || f.Name == "approval-check" })
+	if given {
+		return flagValue
+	}
+	return cfg.ApprovalCheck
 }

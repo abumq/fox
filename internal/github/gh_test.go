@@ -1,7 +1,9 @@
-package main
+package github
 
 import (
+	"flag"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -71,5 +73,60 @@ func TestRollupResult(t *testing.T) {
 		if got := rollupResult(items, substr); got != want {
 			t.Errorf("rollupResult(%q) = %q, want %q", substr, got, want)
 		}
+	}
+}
+
+func TestResolveRepo(t *testing.T) {
+	cfg := Config{Repo: "cfg/repo", Path: "/x/config.yaml"}
+	tests := []struct {
+		name, flag, env string
+		cfg             Config
+		want, wantErrIn string
+	}{
+		{name: "config", cfg: cfg, want: "cfg/repo"},
+		{name: "env beats config", env: "env/repo", cfg: cfg, want: "env/repo"},
+		{name: "flag beats env", flag: "flag/repo", env: "env/repo", cfg: cfg, want: "flag/repo"},
+		{name: "none set", cfg: Config{Path: "/x/config.yaml"}, wantErrIn: "set github_repo in /x/config.yaml"},
+		{name: "URL is refused", cfg: Config{Repo: "https://github.com/a/b"}, wantErrIn: "not OWNER/NAME"},
+		{name: "no slash", flag: "hello-world", cfg: cfg, wantErrIn: "not OWNER/NAME"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("FOX_REPO", tt.env)
+			got, err := ResolveRepo(tt.flag, tt.cfg)
+			if tt.wantErrIn != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErrIn) {
+					t.Fatalf("err = %v, want it to contain %q", err, tt.wantErrIn)
+				}
+				return
+			}
+			if err != nil || got != tt.want {
+				t.Errorf("got %q, %v; want %q", got, err, tt.want)
+			}
+		})
+	}
+}
+
+func TestApprovalCheck(t *testing.T) {
+	cfg := Config{ApprovalCheck: "from-config"}
+	for _, tc := range []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"config when flag not given", nil, "from-config"},
+		{"flag wins", []string{"--approval-check", "from-flag"}, "from-flag"},
+		{"empty flag blanks the column", []string{"--approval-check="}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			fs := flag.NewFlagSet("t", flag.ContinueOnError)
+			v := fs.String("approval-check", "", "")
+			if err := fs.Parse(tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if got := approvalCheck(fs, *v, cfg); got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
 	}
 }

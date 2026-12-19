@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -11,12 +12,21 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/abumq/fox/internal/cli"
+	"github.com/abumq/fox/internal/config"
+	"github.com/abumq/fox/internal/discord"
+	"github.com/abumq/fox/internal/github"
+	"github.com/abumq/fox/internal/slack"
 )
+
+//go:embed config.example.yaml
+var configTemplate []byte
 
 // runConfig manages the config file: `config init|path|check [flags]`.
 func runConfig(ctx context.Context, flags *flag.FlagSet, args []string) error {
-	sendTest := flags.Bool("send-test", false, "with check: also send a test Slack message to each destination checked")
-	dest := flags.String("dest", "", "with check: check only this Slack destination (default all)")
+	sendTest := flags.Bool("send-test", false, "with check: also send a test message to each destination checked")
+	dest := flags.String("dest", "", "with check: check only the Slack or Discord destinations with this name (default all)")
 	action := ""
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
 		action, args = args[0], args[1:]
@@ -25,9 +35,9 @@ func runConfig(ctx context.Context, flags *flag.FlagSet, args []string) error {
 		return err
 	}
 	if flags.NArg() > 0 {
-		return errUsage
+		return cli.ErrUsage
 	}
-	path, err := configPath()
+	path, err := config.Path()
 	if err != nil {
 		return err
 	}
@@ -41,7 +51,7 @@ func runConfig(ctx context.Context, flags *flag.FlagSet, args []string) error {
 	case "check":
 		return configCheck(ctx, path, *dest, *sendTest)
 	default:
-		return fmt.Errorf("%w: want init, path or check", errUsage)
+		return fmt.Errorf("%w: want init, path or check", cli.ErrUsage)
 	}
 }
 
@@ -70,16 +80,16 @@ func configInit(path string) error {
 }
 
 func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
-	cfg, err := loadConfig(path)
+	cfg, err := config.Load(path)
 	if err != nil {
 		return err
 	}
-	if !cfg.found {
+	if !cfg.Found {
 		fmt.Printf("Config: %s does not exist, so no repository is set and Slack and Discord are off.\nCreate it with: fox config init\n", path)
 		return nil
 	}
 	fmt.Printf("Config: %s\n", path)
-	repo, err := resolveRepo("", cfg)
+	repo, err := github.ResolveRepo("", cfg.GitHub())
 	if err != nil {
 		return err
 	}
@@ -88,14 +98,14 @@ func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
 
 	services := []serviceCheck{
 		{
-			service: "Slack", key: "slack", enabled: cfg.Slack.Enabled, names: cfg.Slack.destNames(),
-			def:   func() (string, error) { name, _, err := cfg.destination(""); return name, err },
-			check: func(name, label string) error { return checkDestination(ctx, cfg, name, label, sendTest) },
+			service: "Slack", key: "slack", enabled: cfg.Slack.Enabled, names: cfg.Slack.DestNames(),
+			def:   func() (string, error) { name, _, err := cfg.Slack.Pick(""); return name, err },
+			check: func(name, label string) error { return slack.Check(ctx, cfg.Slack, name, label, sendTest) },
 		},
 		{
-			service: "Discord", key: "discord", enabled: cfg.Discord.Enabled, names: cfg.Discord.destNames(),
-			def:   func() (string, error) { name, _, err := cfg.discordDestination(""); return name, err },
-			check: func(name, label string) error { return checkDiscordDestination(ctx, cfg, name, label, sendTest) },
+			service: "Discord", key: "discord", enabled: cfg.Discord.Enabled, names: cfg.Discord.DestNames(),
+			def:   func() (string, error) { name, _, err := cfg.Discord.Pick(""); return name, err },
+			check: func(name, label string) error { return discord.Check(ctx, cfg.Discord, name, label, sendTest) },
 		},
 	}
 	var errs []error
@@ -158,56 +168,4 @@ func (sc serviceCheck) run(dest string) error {
 		return fmt.Errorf("%d of %d %s destinations failed the check", failed, len(names), sc.service)
 	}
 	return defErr
-}
-
-// checkDestination checks one destination's token with Slack, and with
-// sendTest also sends it a test message.
-func checkDestination(ctx context.Context, cfg *config, name, label string, sendTest bool) error {
-	_, d, err := cfg.destination(name)
-	if err != nil {
-		return err
-	}
-	token, source, err := cfg.slackToken(name, d)
-	if err != nil {
-		return err
-	}
-	n := newSlack(token, d.UserID)
-	team, bot, err := n.whoami(ctx)
-	if err != nil {
-		return fmt.Errorf("token %s from %s: check failed: %w", maskToken(token), source, err)
-	}
-	fmt.Printf("  %s: messages %s as bot %q in workspace %q (token %s from %s)\n", label, d.UserID, bot, team, maskToken(token), source)
-	if sendTest {
-		if err := n.send(ctx, "fox test message: Slack destination "+name+" is set up."); err != nil {
-			return err
-		}
-		fmt.Printf("  %s: test message sent to %s\n", label, d.UserID)
-	}
-	return nil
-}
-
-// checkDiscordDestination checks one Discord destination's token, and with
-// sendTest also sends it a test message.
-func checkDiscordDestination(ctx context.Context, cfg *config, name, label string, sendTest bool) error {
-	_, d, err := cfg.discordDestination(name)
-	if err != nil {
-		return err
-	}
-	token, source, err := cfg.discordToken(name, d)
-	if err != nil {
-		return err
-	}
-	n := newDiscord(token, d)
-	bot, err := n.whoami(ctx)
-	if err != nil {
-		return fmt.Errorf("token %s from %s: check failed: %w", maskToken(token), source, err)
-	}
-	fmt.Printf("  %s: messages %s as bot %q (token %s from %s)\n", label, n.recipient(), bot, maskToken(token), source)
-	if sendTest {
-		if err := n.send(ctx, "fox test message: Discord destination "+name+" is set up."); err != nil {
-			return err
-		}
-		fmt.Printf("  %s: test message sent to %s\n", label, n.recipient())
-	}
-	return nil
 }
