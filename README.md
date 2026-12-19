@@ -9,6 +9,8 @@ fox <cmd> -h  # flags for one command
 fox config init  # write a config to fill in
 ```
 
+Or download a binary for macOS, Linux or Windows from the [releases page](https://github.com/abumq/fox/releases). The binaries are not signed, so on macOS clear the download block with `xattr -d com.apple.quarantine fox`.
+
 ## Details
 
 fox runs on top of the `gh` CLI and reuses its login (`gh auth login`). It works with any GitHub repository, Slack workspace and Discord server: everything specific to one lives in the config file. Building it needs Go 1.27+.
@@ -118,6 +120,16 @@ The sources are in `cmd/fox/`, one `package main` with one file per concern (tes
 | `slack.go` | Slack Web API client |
 | `discord.go` | Discord REST API client |
 | `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `discordcmd.go`, `configcmd.go`, `version.go` | one file per command |
+
+## Releasing
+
+Push a version tag:
+
+```bash
+git tag -a v0.2.0 -m "fox v0.2.0" && git push origin v0.2.0
+```
+
+[release.yml](.github/workflows/release.yml) then runs the tests, builds fox for macOS, Linux and Windows, and publishes a GitHub release with the archives and a `checksums.txt`. It fails the release if a binary does not report the tag as its version.
 
 ## Adding a command
 

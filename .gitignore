@@ -2,3 +2,7 @@ bin/
 # The real config holds secrets and lives in ~/.config/fox; never commit a copy.
 config.yaml
 /fox
+# Release builds, made by .github/workflows/release.yml. Ignored so they
+# do not mark the next build of the same run as +dirty.
+/build/
+/dist/
