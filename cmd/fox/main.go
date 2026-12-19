@@ -28,6 +28,7 @@ var commands = []command{
 	{"stackstatus", "Show review/merge/approval state of the PRs whose title has a key", "[flags] <ticket-key>", runStackStatus},
 	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file", runSlack},
 	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file", runDiscord},
+	{"version", "Print the version of fox", "", runVersion},
 	{"config", "Create or check the config file (repository, Slack, Discord)", "init|path|check [--dest NAME] [--send-test]", runConfig},
 }
 
@@ -53,6 +54,10 @@ func main() {
 func run(ctx context.Context, args []string) int {
 	if len(args) == 0 || slices.Contains([]string{"-h", "--help", "help"}, args[0]) {
 		printHelp(os.Stdout)
+		return 0
+	}
+	if slices.Contains([]string{"-v", "--version"}, args[0]) {
+		fmt.Println(versionLine())
 		return 0
 	}
 	i := slices.IndexFunc(commands, func(c command) bool { return c.name == args[0] })
@@ -92,7 +97,8 @@ func run(ctx context.Context, args []string) int {
 }
 
 func printHelp(w io.Writer) {
-	fmt.Fprintln(w, "Usage: fox <command> [flags] [args]\n\nCommands:")
+	v, _ := buildVersion()
+	fmt.Fprintf(w, "fox %s\n\nUsage: fox <command> [flags] [args]\n\nCommands:\n", v)
 	for _, c := range commands {
 		fmt.Fprintf(w, "  %-14s %s\n", c.name, c.summary)
 	}

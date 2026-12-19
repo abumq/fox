@@ -68,6 +68,15 @@ It works like `fox slack`, with destinations under `discord.destinations`. Each 
 
 To set up a bot: create an application in the Discord Developer Portal, add a bot, copy its token into the token file, and invite it to a server with the `bot` scope and the Send Messages permission. A bot can DM you only while you share a server with it.
 
+### `version`
+
+```bash
+fox version    # or fox --version, fox -v
+# fox v0.1.0 (commit 7cf0d25891f8, go1.27.3, darwin/arm64)
+```
+
+Go stamps the version from git at build time, for `make install` and `go install ...@latest` alike: a tag such as `v0.1.0` when the commit is tagged, otherwise a pseudo-version such as `v0.1.1-0.20261219083935-890f2eaa271d`, with `+dirty` for a build with uncommitted changes. To release, tag a commit with `git tag v0.2.0` and push the tag. A build made outside git can set it with `go build -ldflags "-X main.version=v0.2.0" ./cmd/fox`; without either it reports `dev`.
+
 ### `config`
 
 ```bash
@@ -107,7 +116,7 @@ The sources are in `cmd/fox/`, one `package main` with one file per concern (tes
 | `cache.go` | the cache of passed PRs |
 | `slack.go` | Slack Web API client |
 | `discord.go` | Discord REST API client |
-| `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `discordcmd.go`, `configcmd.go` | one file per command |
+| `prchecks.go`, `stackstatus.go`, `slackcmd.go`, `discordcmd.go`, `configcmd.go`, `version.go` | one file per command |
 
 ## Adding a command
 
