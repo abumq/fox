@@ -204,7 +204,7 @@ func (pr *watchedPR) refresh(ctx context.Context, approvalCheck string) {
 // at roughly 1,440 points an hour out of the 5,000 a user gets.
 const minStepFloor = 5 * time.Second
 
-// RunPRChecks is fox prchecks. It polls one PR at a time, round-robin, so that a full sweep takes
+// RunPRChecks is fox github prchecks. It polls one PR at a time, round-robin, so that a full sweep takes
 // about --cycle however many PRs are watched, never faster than --min-step
 // per gh call. The request rate therefore depends on the flags, not on the
 // number of PRs. A PR leaves the rotation once all its checks pass; a failing

@@ -52,7 +52,7 @@ func stackApproval(items []rollupItem, check string) string {
 	return cmp.Or(rollupResult(items, check), "?")
 }
 
-// RunStackStatus is fox stackstatus. load reads the config file.
+// RunStackStatus is fox github stackstatus. load reads the config file.
 func RunStackStatus(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*Env, error)) error {
 	repoArg := repoFlag(fs)
 	state := fs.String("state", "open", "PR state: open, closed, merged or all")

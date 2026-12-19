@@ -37,20 +37,28 @@ The repository comes from `github_repo` in the config file, as `owner/name` (for
 On Linux, `uname -m` says which you need: `x86_64` is amd64, `aarch64` is arm64 and `armv7l` is armv7. Copy the binary into a folder on `PATH` as `fox` (`fox.exe` on Windows). Each machine needs only `gh`, logged in with `gh auth login`, and its own config:
 
 - **Linux, Raspberry Pi, Chromebook:** the config is `~/.config/fox/config.yaml` and the cache is `~/.cache/fox`.
-- **Windows:** the config is `%USERPROFILE%\.config\fox\config.yaml` and the cache is `%LOCALAPPDATA%\fox`. Windows has no `chmod 600`, so fox skips the token file's mode check there. Your user folder is already private to you. Use Windows Terminal, which understands the screen clearing in `prchecks`.
+- **Windows:** the config is `%USERPROFILE%\.config\fox\config.yaml` and the cache is `%LOCALAPPDATA%\fox`. Windows has no `chmod 600`, so fox skips the token file's mode check there. Your user folder is already private to you. Use Windows Terminal, which understands the screen clearing in `fox github prchecks`.
 
 The token-file command in the config template uses macOS's `pbpaste`. Elsewhere, run `(umask 077 && cat > ~/.config/fox/slack-bot-token)`, paste the token, press Enter, then Ctrl-D. On Windows, save the token alone in that file with any editor.
 
 ## Commands
 
-### `prchecks`
+### `github prchecks`
 
 ```bash
-fox prchecks 23078 23046 https://github.com/octocat/hello-world/pull/23076
-fox prchecks --once 23078      # one pass; exit 0 passed, 1 failing, 8 pending
+fox github prchecks 23078 23046 https://github.com/octocat/hello-world/pull/23076
+fox github prchecks --once 23078      # one pass; exit 0 passed, 1 failing, 8 pending
 ```
 
-Watches the CI checks of up to 30 PRs until they all pass, then sends you a Slack or Discord message if the config turns one on. It polls gently, so it stays well inside GitHub's rate limits. Run `fox prchecks -h` for the flags.
+Watches the CI checks of up to 30 PRs until they all pass, then sends you a Slack or Discord message if the config turns one on. It polls gently, so it stays well inside GitHub's rate limits. Run `fox github prchecks -h` for the flags.
+
+### `github stackstatus`
+
+```bash
+fox github stackstatus PROJ-123
+```
+
+Shows the base, review decision, merge state and approval check (`approval_check`, as in `github prchecks`) of every open PR that has the key in its title, up to the 30 most recent (it warns when it leaves some out). Flags: `--state`, `--approval-check`.
 
 ### `slack`
 
@@ -61,7 +69,7 @@ fox slack --to C0123456789 "hello"           # another user or channel, through 
 git log -5 --oneline | fox slack             # the message from stdin (or pass -)
 ```
 
-Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox prchecks --dest NAME` picks where the all-passed message goes. `fox slack` sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters. It prints the ID it sent to.
+Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox github prchecks --dest NAME` picks where the all-passed message goes. `fox slack` sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters. It prints the ID it sent to.
 
 ### `discord`
 
@@ -104,14 +112,6 @@ Keeping the bot tokens safe (Slack and Discord alike):
 - **The token is never printed.** `config check` shows only its first and last characters, and errors never include it.
 - **Typos are caught:** an unknown key in the file is an error, so `enabeld: true` can't silently leave Slack off.
 
-### `stackstatus`
-
-```bash
-fox stackstatus PROJ-123
-```
-
-Shows the base, review decision, merge state and approval check (`approval_check`, as in `prchecks`) of every open PR that has the key in its title, up to the 30 most recent (it warns when it leaves some out). Flags: `--state`, `--approval-check`.
-
 ## Releasing
 
 Commit and push to main, then:
@@ -132,7 +132,7 @@ Each checks that main is clean and pushed and that the tag is new, runs the test
 Put it in the package of the service it belongs to, for example `internal/github/foo.go`:
 
 ```go
-// RunFoo is fox foo. load reads the config file.
+// RunFoo is fox github foo. load reads the config file.
 func RunFoo(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*Env, error)) error {
 	repo := repoFlag(fs)
 	if err := fs.Parse(args); err != nil {
@@ -154,7 +154,7 @@ func RunFoo(ctx context.Context, fs *flag.FlagSet, args []string, load func() (*
 }
 ```
 
-Then add it to `commands` in `cmd/fox/main.go`, next to `prchecks`. Return `cli.ExitError{Code: 3, Msg: "..."}` for a specific exit code. A new service, such as Telegram, gets its own `internal/telegram/` package, a section type in `config.File` and its commands in `main.go`.
+Then add it to the `github` group in `commands` in `cmd/fox/main.go`, next to `prchecks`, and it runs as `fox github foo`. Return `cli.ExitError{Code: 3, Msg: "..."}` for a specific exit code. A new service, such as Telegram, gets its own `internal/telegram/` package, a section type in `config.File` and its commands in `main.go`.
 
 ## License
 
