@@ -20,7 +20,7 @@ github_repo: octocat/hello-world
 
 slack:
   # Turns Slack on for fox: the message `fox github prchecks` sends when every PR
-  # passes, and `fox slack <message>`. Nothing is sent when this is false
+  # passes, `fox slack <message>` and `fox ask`. Nothing is sent when this is false
   # or the file does not exist.
   enabled: false
 
@@ -41,10 +41,16 @@ slack:
   #     with:
   #       (umask 077 && pbpaste | tr -d '\n' > ~/.config/fox/slack-bot-token-work)
   #     after copying the token, so it stays out of your shell history.
+  #
+  #   app_token_source: optional, and turns on `fox ask`, which waits for you
+  #     to click a button. It is a file like token_source that holds the app-level
+  #     token (xapp-...) of the same Slack app, and needs user_id to be a user.
+  #     The README's "ask" section shows how to set the app up.
   destinations:
     work:
       user_id: U0123456789
       token_source: ~/.config/fox/slack-bot-token-work
+      # app_token_source: ~/.config/fox/slack-app-token-work
     personal:
       user_id: U0987654321
       token_source: ~/.config/fox/slack-bot-token-personal

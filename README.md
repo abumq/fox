@@ -5,7 +5,7 @@
 [![Go version](https://img.shields.io/github/go-mod/go-version/abumq/fox)](go.mod)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
 
-A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests or sending a quick message. I've made it open source in the hope that someone else finds it useful.
+A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests, sending a quick message or asking myself a question in Slack. I've made it open source in the hope that someone else finds it useful.
 
 ```bash
 go install github.com/abumq/fox/cmd/fox@latest   # or, in a checkout: make install
@@ -70,6 +70,72 @@ git log -5 --oneline | fox slack             # the message from stdin (or pass -
 
 Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox github prchecks --dest NAME` picks where the all-passed message goes. `fox slack` sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters. It prints the ID it sent to.
 
+### `ask`
+
+```bash
+fox ask "Where should I deploy v1.4?" --choice Staging --choice "Prod, 10% rollout" --choice "Prod, everyone"
+fox ask --multi "Which PRs should I merge?" --choice "#231" --choice "#234" --choice "#240"
+fox ask --timeout 30m "Go ahead?" --choice Yes --choice No
+git log -5 --oneline | fox ask --choice Release --choice Wait   # the question from stdin (or pass -)
+```
+
+Asks you a question in Slack, waits for you to click, and prints your choice exactly as it was given. A script, or Claude, can use it to get a decision from you while you're away from the computer. With `--multi` you tick several choices and press Submit, and it prints one per line. fox always adds a **None of these** button.
+
+| exit code | meaning |
+| --- | --- |
+| 0 | answered; the choice is on stdout |
+| 1 | error |
+| 2 | usage error |
+| 3 | none of these |
+| 4 | no answer in time |
+| 5 | another question is still open |
+
+**Read the choice, not only the exit code.** Clicking `No` also exits 0, so `fox ask "Deploy?" --choice Yes --choice No && deploy` would deploy either way. Compare the output instead:
+
+```bash
+[ "$(fox ask "Deploy?" --choice Yes --choice No)" = Yes ] && deploy
+```
+
+- **Limits:** 1 to 10 choices of up to 30 characters each, so Slack shows them whole, and a question of up to 1,500 characters. Hidden and control characters are refused.
+- **Timeout:** `--timeout` is the whole wait, from 10s to 24h (default 5m). Claude Code stops a foreground command after 2 minutes unless it's given a longer limit, up to 10 minutes; for a longer wait, have it run `fox ask` in the background.
+- **One question at a time:** a second `fox ask` on the same machine waits for up to half its timeout, then exits 5. Slack hands each click to any one connection of an app, so give each machine its own Slack app.
+- **Afterwards** the buttons are replaced with the outcome. If fox was killed they stay, but do nothing.
+
+#### Setting it up
+
+Create a separate Slack app for this. Turning on Socket Mode stops an app from using a request URL, and this app should do nothing else.
+
+1. At [api.slack.com/apps](https://api.slack.com/apps), create an app from scratch in your workspace.
+2. Under **Socket Mode**, turn it on and generate an app-level token with only the `connections:write` scope. Save that token (`xapp-...`) in the file you name in `app_token_source`.
+3. Under **Interactivity & Shortcuts**, check that interactivity is on. Add no shortcuts, slash commands or event subscriptions.
+4. Under **OAuth & Permissions**, add only the `chat:write` bot scope and install the app. Save the bot token (`xoxb-...`) in the file you name in `token_source`.
+5. Add the destination. `user_id` must be your own user ID, not a channel:
+
+```yaml
+slack:
+  enabled: true
+  destinations:
+    ask:
+      user_id: U0123456789
+      token_source: ~/.config/fox/slack-bot-token-ask
+      app_token_source: ~/.config/fox/slack-app-token-ask
+```
+
+Both files need `chmod 600`. Then run `fox config check --dest ask`, and try `fox ask --dest ask "Does this work?" --choice Yes`.
+
+#### Security
+
+- **Slack can only pick a choice.** There is no text field, and fox prints its own copy of the choice, never text from Slack. Messages typed to the bot are dropped.
+- **Only you can answer.** A click counts only if it comes from `user_id`, on this question's message, before the deadline by Slack's clock.
+- **Nothing listens on your machine.** fox opens an encrypted connection to slack.com for as long as the question is open.
+- **The question is shown as plain text,** so it can't hide a link or a mention.
+
+What it does not do:
+
+- **It doesn't enforce anything.** The program that asked can ignore the answer, or ask about one thing and do another. A program running as you can also read the token files. Don't treat a click as a security approval.
+- **It trusts your Slack account.** Whoever can use your Slack session can click for you.
+- **The question is stored in Slack,** so keep secrets out of it.
+
 ### `discord`
 
 ```bash
@@ -99,14 +165,14 @@ Go stamps the version from git at build time, for `make install` and `go install
 fox config init               # write the template to ~/.config/fox/config.yaml (mode 600)
 fox config path               # print where the config lives
 fox config check              # validate it: repo, approval check, every Slack and Discord destination's token (sends nothing)
-fox config check --dest work  # only destinations with this name
+fox config check --dest work  # only destinations with this name (also checks its fox ask token)
 fox config check --send-test  # also send a test message to each destination checked
 ```
 
 The template is [config.example.yaml](cmd/fox/config.example.yaml). The real file lives outside the repo, under `$XDG_CONFIG_HOME` or `~/.config` (or `$FOX_CONFIG`), and `config.yaml` is git-ignored here in case a copy lands in the repo.
 
 Keeping the bot tokens safe (Slack and Discord alike):
-- **The config never holds a token.** Each destination's `token_source` points at a file that holds only the token, and that's the only way to give it. fox reads the file itself and runs no shell or other program to get the token.
+- **The config never holds a token.** Each destination's `token_source` (and `app_token_source`, for `fox ask`) points at a file that holds only the token, and that's the only way to give it. fox reads the file itself and runs no shell or other program to get the token.
 - **The token file must be `chmod 600`** and contain the bare token. A `KEY=value` line is refused, so pointing it at a shell file by mistake fails clearly.
 - **The token is never printed.** `config check` shows only its first and last characters, and errors never include it.
 - **Typos are caught:** an unknown key in the file is an error, so `enabeld: true` can't silently leave Slack off.

@@ -45,13 +45,11 @@ var commands = []command{
 	}},
 	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file",
 		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
-			return slack.Run(ctx, fs, args, func() (slack.Config, error) {
-				f, err := config.LoadUser()
-				if err != nil {
-					return slack.Config{}, err
-				}
-				return f.Slack, nil
-			})
+			return slack.Run(ctx, fs, args, loadSlack)
+		}, nil},
+	{"ask", "Ask yourself a question in Slack and print the button you click", "[--multi] [--timeout 5m] [--dest NAME] --choice TEXT [--choice TEXT]... <question> | ... < file",
+		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
+			return slack.RunAsk(ctx, fs, args, loadSlack)
 		}, nil},
 	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file",
 		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
@@ -74,6 +72,15 @@ func loadGitHub() (*github.Env, error) {
 		return nil, err
 	}
 	return &github.Env{Config: f.GitHub(), Notifiers: f.Notifiers}, nil
+}
+
+// loadSlack reads the slack section of the config file.
+func loadSlack() (slack.Config, error) {
+	f, err := config.LoadUser()
+	if err != nil {
+		return slack.Config{}, err
+	}
+	return f.Slack, nil
 }
 
 func main() {

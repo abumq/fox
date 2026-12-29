@@ -69,6 +69,17 @@ func Check(ctx context.Context, cfg Config, name, label string, sendTest bool) e
 		return fmt.Errorf("token %s from %s: check failed: %w", notify.MaskToken(token), source, err)
 	}
 	fmt.Printf("  %s: messages %s as bot %q in workspace %q (token %s from %s)\n", label, d.UserID, bot, team, notify.MaskToken(token), source)
+	if d.AppTokenSource != "" {
+		appToken, err := cfg.AppToken(name, d)
+		if err != nil {
+			return err
+		}
+		// Asks for an address to connect to, but does not connect.
+		if _, err := (&socket{api: New(appToken, ""), checkURL: checkSlackURL}).open(ctx); err != nil {
+			return fmt.Errorf("app token from %s: check failed: %w", d.AppTokenSource, err)
+		}
+		fmt.Printf("  %s: fox ask is on (app token %s from %s)\n", label, notify.MaskToken(appToken), d.AppTokenSource)
+	}
 	if sendTest {
 		if err := n.Send(ctx, "fox test message: Slack destination "+name+" is set up."); err != nil {
 			return err

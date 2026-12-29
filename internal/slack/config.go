@@ -5,6 +5,7 @@ import (
 	"maps"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/abumq/fox/internal/notify"
 )
@@ -29,6 +30,9 @@ type Destination struct {
 	// TokenSource is a file holding only the bot token, so the config
 	// itself never holds a secret. The config package makes it absolute.
 	TokenSource string `yaml:"token_source"`
+	// AppTokenSource is a file holding only the app-level token that fox ask
+	// receives clicks with. Without it, fox ask is off.
+	AppTokenSource string `yaml:"app_token_source"`
 }
 
 // IDRe matches a user (U, W), channel (C, G) or DM (D) ID. Names such as
@@ -60,6 +64,27 @@ func (c Config) Token(name string, d Destination) (token, path string, err error
 	}
 	token, err = notify.ReadTokenFile(d.TokenSource)
 	return token, d.TokenSource, err
+}
+
+// AppToken reads a destination's app-level token, which fox ask needs. It
+// refuses a channel, where anyone could click. Errors never include the
+// token.
+func (c Config) AppToken(name string, d Destination) (string, error) {
+	key := "slack.destinations." + name
+	if d.AppTokenSource == "" {
+		return "", fmt.Errorf("%s.app_token_source is not set; it turns on fox ask (see the README)", key)
+	}
+	if !strings.HasPrefix(d.UserID, "U") && !strings.HasPrefix(d.UserID, "W") {
+		return "", fmt.Errorf("needs one user to answer, but %s.user_id %q is not a user ID (U... or W...)", key, d.UserID)
+	}
+	token, err := notify.ReadTokenFile(d.AppTokenSource)
+	if err != nil {
+		return "", err
+	}
+	if !strings.HasPrefix(token, "xapp-") {
+		return "", fmt.Errorf("%s does not hold an app-level token (xapp-...)", d.AppTokenSource)
+	}
+	return token, nil
 }
 
 // Notifier returns a client for the named destination, or the default one

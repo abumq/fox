@@ -88,6 +88,7 @@ func (f *File) finish() {
 	f.Slack.Path, f.Discord.Path = f.Path, f.Path
 	for name, d := range f.Slack.Destinations {
 		d.TokenSource = f.resolvePath(d.TokenSource)
+		d.AppTokenSource = f.resolvePath(d.AppTokenSource)
 		f.Slack.Destinations[name] = d
 	}
 	for name, d := range f.Discord.Destinations {

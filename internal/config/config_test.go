@@ -92,7 +92,7 @@ func TestResolvePath(t *testing.T) {
 
 func TestLoadResolvesTokenPathsAndSetsPath(t *testing.T) {
 	path := writeConfig(t, "github_repo: a/b\napproval_check: review\n"+
-		"slack:\n  enabled: true\n  destinations:\n    s:\n      user_id: U0123456789\n      token_source: slack-token\n"+
+		"slack:\n  enabled: true\n  destinations:\n    s:\n      user_id: U0123456789\n      token_source: slack-token\n      app_token_source: app-token\n"+
 		"discord:\n  enabled: true\n  destinations:\n    d:\n      channel_id: \"444444444444444444\"\n      token_source: discord-token\n")
 	f, err := Load(path)
 	if err != nil {
@@ -101,6 +101,9 @@ func TestLoadResolvesTokenPathsAndSetsPath(t *testing.T) {
 	dir := filepath.Dir(path)
 	if got := f.Slack.Destinations["s"].TokenSource; got != filepath.Join(dir, "slack-token") {
 		t.Errorf("slack token_source = %q", got)
+	}
+	if got := f.Slack.Destinations["s"].AppTokenSource; got != filepath.Join(dir, "app-token") {
+		t.Errorf("slack app_token_source = %q", got)
 	}
 	if got := f.Discord.Destinations["d"].TokenSource; got != filepath.Join(dir, "discord-token") {
 		t.Errorf("discord token_source = %q", got)

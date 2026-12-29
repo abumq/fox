@@ -19,6 +19,8 @@ func TestRunDispatch(t *testing.T) {
 		{[]string{"prchecks", "1"}, 2},             // moved into github
 		{[]string{"nope"}, 2},                      // unknown command
 		{[]string{"slack", "--to", "#general"}, 2}, // usage error from a top-level command
+		{[]string{"ask", "-h"}, 0},                 // command help
+		{[]string{"ask", "Where?"}, 2},             // no choices
 		{[]string{"version", "extra"}, 2},          // usage error
 	}
 	for _, tt := range tests {
