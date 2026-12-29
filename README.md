@@ -69,7 +69,7 @@ fox ping --dest personal "Deploy finished"    # another destination of the servi
 git log -5 --oneline | fox ping               # the message from stdin (or pass -)
 ```
 
-Sends a message through Slack or Discord. `ping.default` in the config file, `slack` or `discord`, picks the service, and `--slack` or `--discord` overrides it. With neither a default nor a flag, fox stops with an error and sends nothing. Flags go before the message.
+Sends a message through Slack or Discord. `ping.default` in the config file, `slack` or `discord`, picks the service, and `--slack` or `--discord` overrides it. With neither a default nor a flag, fox stops with an error and sends nothing. Flags go before the message. With no message and nothing piped in, it exits 2 with the usage, and so does `fox ask`; pass `-` to type the message, ended with Ctrl-D.
 
 It sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It prints the ID it sent to.
 

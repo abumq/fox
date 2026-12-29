@@ -109,3 +109,20 @@ func TestReadTokenFile(t *testing.T) {
 		})
 	}
 }
+
+func TestReadMessageDoesNotWaitOnATerminal(t *testing.T) {
+	// Like a terminal, /dev/zero is a character device. Reading it would
+	// give a "longer than" error in place of the usage error.
+	f, err := os.Open("/dev/zero")
+	if err != nil {
+		t.Skip(err)
+	}
+	defer f.Close()
+	if _, err := ReadMessage(nil, f, limit, "Slack"); !errors.Is(err, cli.ErrUsage) {
+		t.Errorf("no args: err = %v, want a usage error", err)
+	}
+	// "-" asks for stdin, whatever it is.
+	if _, err := ReadMessage([]string{"-"}, f, limit, "Slack"); err == nil || errors.Is(err, cli.ErrUsage) {
+		t.Errorf("-: err = %v, want stdin to be read", err)
+	}
+}

@@ -96,11 +96,28 @@ func MaskToken(t string) string {
 	return t[:5] + "…" + t[len(t)-4:]
 }
 
+var errNoMessage = fmt.Errorf("%w: no message: pass it as arguments or on stdin", cli.ErrUsage)
+
+// isTerminal reports whether r is a terminal. Other character devices, such
+// as /dev/null, count too: none of them holds a message.
+func isTerminal(r io.Reader) bool {
+	f, ok := r.(*os.File)
+	if !ok {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
 // ReadMessage joins the arguments into the message text. With no
 // arguments, or the single argument "-", it reads the text from stdin, which
-// suits multi-line messages. The text may be at most max bytes; service
-// names the limit in the error.
+// suits multi-line messages. No arguments and a terminal as stdin is a usage
+// error, so a command run by mistake does not wait for typing; "-" does wait.
+// The text may be at most max bytes; service names the limit in the error.
 func ReadMessage(args []string, stdin io.Reader, max int, service string) (string, error) {
+	if len(args) == 0 && isTerminal(stdin) {
+		return "", errNoMessage
+	}
 	text := strings.Join(args, " ")
 	if len(args) == 0 || text == "-" {
 		data, err := io.ReadAll(io.LimitReader(stdin, int64(max)+1))
@@ -112,7 +129,7 @@ func ReadMessage(args []string, stdin io.Reader, max int, service string) (strin
 	text = strings.TrimSpace(text)
 	switch {
 	case text == "":
-		return "", fmt.Errorf("%w: no message: pass it as arguments or on stdin", cli.ErrUsage)
+		return "", errNoMessage
 	case len(text) > max:
 		return "", fmt.Errorf("message is longer than %s's limit of %d characters", service, max)
 	}
