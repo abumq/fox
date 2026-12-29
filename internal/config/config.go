@@ -26,11 +26,38 @@ type File struct {
 	// ApprovalCheck names the status check shown in the approval column of
 	// prchecks and stackstatus. Empty leaves the column blank.
 	ApprovalCheck string         `yaml:"approval_check"`
+	Ping          Ping           `yaml:"ping"`
 	Slack         slack.Config   `yaml:"slack"`
 	Discord       discord.Config `yaml:"discord"`
 
 	Path  string `yaml:"-"`
 	Found bool   `yaml:"-"` // false when the file does not exist
+}
+
+// Ping is the ping section of the config file.
+type Ping struct {
+	// Default is the service fox ping uses without --slack or --discord:
+	// PingSlack or PingDiscord.
+	Default string `yaml:"default"`
+}
+
+// The services fox ping can send through.
+const (
+	PingSlack   = "slack"
+	PingDiscord = "discord"
+)
+
+// PingService returns the service in ping.default. Not setting it is an
+// error, even when only one service is on.
+func (f *File) PingService() (string, error) {
+	switch s := f.Ping.Default; s {
+	case PingSlack, PingDiscord:
+		return s, nil
+	case "":
+		return "", fmt.Errorf("no default service: set ping.default to slack or discord in %s, or pass --slack or --discord", f.Path)
+	default:
+		return "", fmt.Errorf("ping.default %q in %s is not slack or discord", s, f.Path)
+	}
 }
 
 // Path is where the config file lives. It follows the XDG layout that gh

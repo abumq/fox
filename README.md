@@ -59,16 +59,38 @@ fox github stackstatus PROJ-123
 
 Shows the base, review decision, merge state and approval check (`approval_check`, as in `github prchecks`) of every open PR that has the key in its title, up to the 30 most recent (it warns when it leaves some out). Flags: `--state`, `--approval-check`.
 
-### `slack`
+### `ping`
 
 ```bash
-fox slack "Deploy finished"                  # the default destination
-fox slack --dest personal "Deploy finished"  # another destination, by name
-fox slack --to C0123456789 "hello"           # another user or channel, through the same bot
-git log -5 --oneline | fox slack             # the message from stdin (or pass -)
+fox ping "Deploy finished"                    # the default service (ping.default)
+fox ping --slack "Deploy finished"            # Slack, whatever the default is
+fox ping --discord "Deploy finished"          # Discord, whatever the default is
+fox ping --dest personal "Deploy finished"    # another destination of the service, by name
+git log -5 --oneline | fox ping               # the message from stdin (or pass -)
 ```
 
-Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox github prchecks --dest NAME` picks where the all-passed message goes. `fox slack` sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters. It prints the ID it sent to.
+Sends a message through Slack or Discord. `ping.default` in the config file, `slack` or `discord`, picks the service, and `--slack` or `--discord` overrides it. With neither a default nor a flag, fox stops with an error and sends nothing. Flags go before the message.
+
+It sends with the destination's bot token, so whoever runs it, a script or Claude included, never sees the token. It prints the ID it sent to.
+
+#### Slack
+
+```bash
+fox ping --slack --to C0123456789 "hello"     # another user or channel, through the same bot
+```
+
+Slack messages go to a destination: a named entry under `slack.destinations`, each with its own bot token (`token_source`) and recipient (`user_id`). `--dest` picks one, and without it fox uses `slack.default`, or the only destination when there is one. `fox github prchecks --dest NAME` picks where the all-passed message goes. It needs `slack.enabled: true`. `--to` takes only Slack IDs (U, W, C, G or D...), not names such as `#general`, so a typo can't reach a channel of the same name. The text is Slack mrkdwn, up to 40,000 characters.
+
+#### Discord
+
+```bash
+fox ping --discord --to-user 123456789012345678 "hello"     # DM another user, through the same bot
+fox ping --discord --to-channel 876543210987654321 "hello"  # post in another channel
+```
+
+It works like Slack, with destinations under `discord.destinations`. Each has a bot token (`token_source`) and either `user_id`, for a DM from the bot, or `channel_id`. It needs `discord.enabled: true`. IDs are Discord's numeric IDs: turn on Developer Mode in Discord's settings, then right-click a user or channel and pick Copy ID. The text is Discord markdown, up to 2,000 characters. Mentions in it never ping anyone, and links show no preview.
+
+To set up a bot: create an application in the Discord Developer Portal, add a bot, copy its token into the token file, and invite it to a server with the `bot` scope and the Send Messages permission. A bot can DM you only while you share a server with it.
 
 ### `ask`
 
@@ -135,20 +157,6 @@ What it does not do:
 - **It doesn't enforce anything.** The program that asked can ignore the answer, or ask about one thing and do another. A program running as you can also read the token files. Don't treat a click as a security approval.
 - **It trusts your Slack account.** Whoever can use your Slack session can click for you.
 - **The question is stored in Slack,** so keep secrets out of it.
-
-### `discord`
-
-```bash
-fox discord "Deploy finished"                        # the default destination
-fox discord --dest alerts "Deploy finished"          # another destination, by name
-fox discord --to-user 123456789012345678 "hello"     # DM another user, through the same bot
-fox discord --to-channel 876543210987654321 "hello"  # post in another channel
-git log -5 --oneline | fox discord                   # the message from stdin (or pass -)
-```
-
-It works like `fox slack`, with destinations under `discord.destinations`. Each has a bot token (`token_source`) and either `user_id`, for a DM from the bot, or `channel_id`. It needs `discord.enabled: true`. IDs are Discord's numeric IDs: turn on Developer Mode in Discord's settings, then right-click a user or channel and pick Copy ID. The text is Discord markdown, up to 2,000 characters. Mentions in it never ping anyone, and links show no preview.
-
-To set up a bot: create an application in the Discord Developer Portal, add a bot, copy its token into the token file, and invite it to a server with the `bot` scope and the Send Messages permission. A bot can DM you only while you share a server with it.
 
 ### `version`
 

@@ -18,7 +18,6 @@ import (
 
 	"github.com/abumq/fox/internal/cli"
 	"github.com/abumq/fox/internal/config"
-	"github.com/abumq/fox/internal/discord"
 	"github.com/abumq/fox/internal/github"
 	"github.com/abumq/fox/internal/slack"
 )
@@ -43,23 +42,10 @@ var commands = []command{
 				return github.RunStackStatus(ctx, fs, args, loadGitHub)
 			}, nil},
 	}},
-	{"slack", "Send a Slack message with the bot token from the config file", "[--dest NAME] [--to ID] <message...> | ... < file",
-		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
-			return slack.Run(ctx, fs, args, loadSlack)
-		}, nil},
+	{"ping", "Send a Slack or Discord message with the bot token from the config file", "[--slack | --discord] [--dest NAME] [--to ID | --to-user ID | --to-channel ID] <message...> | ... < file", runPing, nil},
 	{"ask", "Ask yourself a question in Slack and print the button you click", "[--multi] [--timeout 5m] [--dest NAME] --choice TEXT [--choice TEXT]... <question> | ... < file",
 		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			return slack.RunAsk(ctx, fs, args, loadSlack)
-		}, nil},
-	{"discord", "Send a Discord message with the bot token from the config file", "[--dest NAME] [--to-user ID | --to-channel ID] <message...> | ... < file",
-		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
-			return discord.Run(ctx, fs, args, func() (discord.Config, error) {
-				f, err := config.LoadUser()
-				if err != nil {
-					return discord.Config{}, err
-				}
-				return f.Discord, nil
-			})
 		}, nil},
 	{"version", "Print the version of fox", "", runVersion, nil},
 	{"config", "Create or check the config file (repository, Slack, Discord)", "init|path|check [--dest NAME] [--send-test]", runConfig, nil},
@@ -74,7 +60,7 @@ func loadGitHub() (*github.Env, error) {
 	return &github.Env{Config: f.GitHub(), Notifiers: f.Notifiers}, nil
 }
 
-// loadSlack reads the slack section of the config file.
+// loadSlack reads the slack section of the config file for fox ask.
 func loadSlack() (slack.Config, error) {
 	f, err := config.LoadUser()
 	if err != nil {
@@ -142,7 +128,7 @@ func movedTo(name string) string {
 	return ""
 }
 
-// runCommand runs c, which path names on the command line ("slack",
+// runCommand runs c, which path names on the command line ("ping",
 // "github prchecks"), and returns the exit code.
 func runCommand(ctx context.Context, path string, c command, args []string) int {
 	fs := flag.NewFlagSet(path, flag.ContinueOnError)

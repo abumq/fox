@@ -1,5 +1,5 @@
 // Package discord sends messages with a Discord bot token: the client,
-// the discord section of the config file, and the fox discord command.
+// the discord section of the config file, and sending for fox ping.
 package discord
 
 import (

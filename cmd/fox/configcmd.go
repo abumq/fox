@@ -95,6 +95,15 @@ func configCheck(ctx context.Context, path, dest string, sendTest bool) error {
 	}
 	fmt.Printf("Repo:   %s\n", repo)
 	fmt.Printf("Approval check: %s\n", cmp.Or(cfg.ApprovalCheck, "none (approval_check is not set)"))
+	if cfg.Ping.Default == "" {
+		fmt.Println("Ping:   no default service (ping.default is not set), so fox ping needs --slack or --discord")
+	} else {
+		service, err := cfg.PingService()
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Ping:   %s\n", service)
+	}
 
 	services := []serviceCheck{
 		{

@@ -18,9 +18,15 @@ github_repo: octocat/hello-world
 # to keep the column blank. --approval-check overrides it for one run.
 # approval_check: required-approval
 
+ping:
+  # The service `fox ping <message>` uses, slack or discord. Without it,
+  # fox ping needs --slack or --discord. The service must also be turned on
+  # below, and its own default picks the destination.
+  default: slack
+
 slack:
   # Turns Slack on for fox: the message `fox github prchecks` sends when every PR
-  # passes, `fox slack <message>` and `fox ask`. Nothing is sent when this is false
+  # passes, `fox ping --slack` and `fox ask`. Nothing is sent when this is false
   # or the file does not exist.
   enabled: false
 
@@ -28,11 +34,11 @@ slack:
   # destination it can be left out.
   default: work
 
-  # Where messages go, by name: `fox slack --dest NAME` and
+  # Where messages go, by name: `fox ping --slack --dest NAME` and
   # `fox github prchecks --dest NAME` pick one. Each destination has:
   #
   #   user_id: a Slack user ID (U...) for a DM from the bot, or a channel
-  #     ID (C...). `fox slack --to ID` overrides it for one message. The bot
+  #     ID (C...). `fox ping --slack --to ID` overrides it for one message. The bot
   #     needs the chat:write scope.
   #
   #   token_source: a file that contains only the bot token (xoxb-..., no
@@ -57,14 +63,14 @@ slack:
 
 discord:
   # Turns Discord on for fox: the message `fox github prchecks` sends when every PR
-  # passes, and `fox discord <message>`. Nothing is sent when this is false.
+  # passes, and `fox ping --discord`. Nothing is sent when this is false.
   enabled: false
 
   # The destination used when --dest is not given. With a single
   # destination it can be left out.
   default: home
 
-  # Where messages go, by name: `fox discord --dest NAME` and
+  # Where messages go, by name: `fox ping --discord --dest NAME` and
   # `fox github prchecks --discord-dest NAME` pick one. Each destination has one of:
   #
   #   user_id: a Discord user ID for a DM from the bot. The bot can DM you

@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"os"
 
@@ -13,34 +12,23 @@ import (
 // MaxText is Discord's limit for the content of one message.
 const MaxText = 2_000
 
-// Run is fox discord: it sends a message with the bot token from the config
-// file, so the caller (a person, a script or Claude) never needs the token.
-// load reads the discord section of the config file.
-func Run(ctx context.Context, fs *flag.FlagSet, args []string, load func() (Config, error)) error {
-	dest := fs.String("dest", "", "Discord destination from the config file (default discord.default)")
-	toUser := fs.String("to-user", "", "user ID to DM instead, through the destination's bot")
-	toChannel := fs.String("to-channel", "", "channel ID to post in instead, through the destination's bot")
-	if err := fs.Parse(args); err != nil {
-		return err
-	}
-	if *toUser != "" && *toChannel != "" {
+// Ping sends a message, for fox ping, to the destination named dest ("" for
+// the default one), or to the user toUser or channel toChannel through its
+// bot. The text is args, or stdin.
+func Ping(ctx context.Context, cfg Config, dest, toUser, toChannel string, args []string) error {
+	if toUser != "" && toChannel != "" {
 		return fmt.Errorf("%w: give --to-user or --to-channel, not both", cli.ErrUsage)
 	}
-	for _, id := range []string{*toUser, *toChannel} {
+	for _, id := range []string{toUser, toChannel} {
 		if id != "" && !IDRe.MatchString(id) {
 			return fmt.Errorf("%w: %q is not a Discord ID, such as 123456789012345678", cli.ErrUsage, id)
 		}
 	}
-	text, err := notify.ReadMessage(fs.Args(), os.Stdin, MaxText, "Discord")
+	text, err := notify.ReadMessage(args, os.Stdin, MaxText, "Discord")
 	if err != nil {
 		return err
 	}
-
-	cfg, err := load()
-	if err != nil {
-		return err
-	}
-	n, err := cfg.Notifier(*dest)
+	n, err := cfg.Notifier(dest)
 	if err != nil {
 		return err
 	}
@@ -48,10 +36,10 @@ func Run(ctx context.Context, fs *flag.FlagSet, args []string, load func() (Conf
 		return fmt.Errorf("discord is off: set discord.enabled: true in %s", cfg.Path)
 	}
 	switch {
-	case *toUser != "":
-		n.userID, n.channelID = *toUser, ""
-	case *toChannel != "":
-		n.userID, n.channelID = "", *toChannel
+	case toUser != "":
+		n.userID, n.channelID = toUser, ""
+	case toChannel != "":
+		n.userID, n.channelID = "", toChannel
 	}
 
 	if err := n.Send(ctx, text); err != nil {

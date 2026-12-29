@@ -2,7 +2,6 @@ package slack
 
 import (
 	"context"
-	"flag"
 	"fmt"
 	"os"
 
@@ -13,36 +12,26 @@ import (
 // MaxText is Slack's limit for the text of one message.
 const MaxText = 40_000
 
-// Run is fox slack: it sends a message with the bot token from the config
-// file, so the caller (a person, a script or Claude) never needs the token.
-// load reads the slack section of the config file.
-func Run(ctx context.Context, fs *flag.FlagSet, args []string, load func() (Config, error)) error {
-	dest := fs.String("dest", "", "Slack destination from the config file (default slack.default)")
-	to := fs.String("to", "", "user or channel ID to send to, through the destination's bot (default its user_id)")
-	if err := fs.Parse(args); err != nil {
-		return err
+// Ping sends a message, for fox ping, to the destination named dest ("" for
+// the default one), or to the ID to through its bot. The text is args, or
+// stdin.
+func Ping(ctx context.Context, cfg Config, dest, to string, args []string) error {
+	if to != "" && !IDRe.MatchString(to) {
+		return fmt.Errorf("%w: --to %q is not a Slack user or channel ID, such as U0123456789", cli.ErrUsage, to)
 	}
-	text, err := notify.ReadMessage(fs.Args(), os.Stdin, MaxText, "Slack")
+	text, err := notify.ReadMessage(args, os.Stdin, MaxText, "Slack")
 	if err != nil {
 		return err
 	}
-
-	cfg, err := load()
-	if err != nil {
-		return err
-	}
-	n, err := cfg.Notifier(*dest)
+	n, err := cfg.Notifier(dest)
 	if err != nil {
 		return err
 	}
 	if n == nil {
 		return fmt.Errorf("slack is off: set slack.enabled: true in %s", cfg.Path)
 	}
-	if *to != "" {
-		if !IDRe.MatchString(*to) {
-			return fmt.Errorf("%w: --to %q is not a Slack user or channel ID, such as U0123456789", cli.ErrUsage, *to)
-		}
-		n.channel = *to
+	if to != "" {
+		n.channel = to
 	}
 
 	if err := n.Send(ctx, text); err != nil {

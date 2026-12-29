@@ -1,5 +1,5 @@
 // Package slack talks to Slack with a bot token: the client, the slack
-// section of the config file, and the fox slack and fox ask commands.
+// section of the config file, sending for fox ping, and fox ask.
 package slack
 
 import (
