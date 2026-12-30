@@ -30,6 +30,7 @@ type question struct {
 	text    string
 	choices []string
 	multi   bool
+	noNone  bool   // leave out the None of these button
 	footer  string // who asks and until when, written by fox
 	// answerers are the users the question mentions as the only ones who can
 	// answer. It is empty in a DM, where nobody else sees the question.
@@ -39,7 +40,7 @@ type question struct {
 	id         string // random, so old and foreign buttons never match
 }
 
-func newQuestion(text string, choices []string, multi bool) (*question, error) {
+func newQuestion(text string, choices []string, multi, noNone bool) (*question, error) {
 	if err := checkText(text, "\n\t"); err != nil {
 		return nil, fmt.Errorf("%w: the question %v", cli.ErrUsage, err)
 	}
@@ -49,7 +50,7 @@ func newQuestion(text string, choices []string, multi bool) (*question, error) {
 	if len(choices) == 0 || len(choices) > maxChoices {
 		return nil, fmt.Errorf("%w: give 1 to %d choices, each as --choice TEXT", cli.ErrUsage, maxChoices)
 	}
-	seen := map[string]bool{fold(noneLabel): true, fold(submitLabel): true}
+	seen := map[string]bool{fold(noneLabel): !noNone, fold(submitLabel): true}
 	for _, c := range choices {
 		if err := checkText(c, ""); err != nil {
 			return nil, fmt.Errorf("%w: the choice %q %v", cli.ErrUsage, c, err)
@@ -62,7 +63,7 @@ func newQuestion(text string, choices []string, multi bool) (*question, error) {
 		}
 		seen[fold(c)] = true
 	}
-	return &question{text: text, choices: slices.Clone(choices), multi: multi, id: rand.Text()}, nil
+	return &question{text: text, choices: slices.Clone(choices), multi: multi, noNone: noNone, id: rand.Text()}, nil
 }
 
 // fold maps labels that look alike to the same string.
@@ -126,7 +127,9 @@ func (q *question) blocks() []any {
 			buttons = append(buttons, button(q.choiceID(i), c))
 		}
 	}
-	buttons = append(buttons, button(q.noneID(), noneLabel))
+	if !q.noNone {
+		buttons = append(buttons, button(q.noneID(), noneLabel))
+	}
 	footer := q.footer
 	if q.multi {
 		footer = "Tick one or more, then Submit. " + footer
@@ -205,7 +208,7 @@ func (q *question) read(raw json.RawMessage, at posted) (a answer, ok bool, err 
 	if act.Type != "button" || !slices.Contains(at.userIDs, c.User.ID) || !c.on(at) {
 		return answer{}, false, nil
 	}
-	if act.ActionID == q.noneID() {
+	if act.ActionID == q.noneID() && !q.noNone {
 		return answer{none: true}, true, nil
 	}
 	if !q.multi {
@@ -235,7 +238,7 @@ func (q *question) read(raw json.RawMessage, at posted) (a answer, ok bool, err 
 		a.picks = append(a.picks, i)
 	}
 	slices.Sort(a.picks)
-	// Submit with nothing ticked is no answer yet; None of these is.
+	// Submit with nothing ticked is no answer yet; None of these is, when offered.
 	return a, len(a.picks) > 0, nil
 }
 

@@ -33,8 +33,9 @@ const (
 
 const askHelp = `
 The question is one argument, or comes from stdin. fox adds a "None of these"
-button. Only the destination's user can answer, and only by clicking. In a
-channel that is a user in its answer_from.
+button, unless --no-none is given. With --multi, --no-none makes the user tick
+at least one choice. Only the destination's user can answer, and only by
+clicking. In a channel that is a user in its answer_from.
 
 Prints the choice, exactly as given, or with --multi one choice per line.
 
@@ -60,6 +61,7 @@ func RunAsk(ctx context.Context, fs *flag.FlagSet, args []string, load func() (C
 	var choices choiceList
 	fs.Var(&choices, "choice", "a `TEXT` to choose from; repeat it for each choice (1 to 10)")
 	multi := fs.Bool("multi", false, "let the user pick several choices")
+	noNone := fs.Bool("no-none", false, "leave out the \"None of these\" button")
 	timeout := fs.Duration("timeout", defaultAskTimeout, "how long to wait in all, from 10s to 24h")
 	dest := fs.String("dest", "", "Slack destination from the config file (default slack.default)")
 	usage := fs.Usage
@@ -84,7 +86,7 @@ func RunAsk(ctx context.Context, fs *flag.FlagSet, args []string, load func() (C
 		return err
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n") // Windows line ends
-	q, err := newQuestion(text, choices, *multi)
+	q, err := newQuestion(text, choices, *multi, *noNone)
 	if err != nil {
 		return err
 	}

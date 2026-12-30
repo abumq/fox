@@ -98,10 +98,11 @@ To set up a bot: create an application in the Discord Developer Portal, add a bo
 fox ask "Where should I deploy v1.4?" --choice Staging --choice "Prod, 10% rollout" --choice "Prod, everyone"
 fox ask --multi "Which PRs should I merge?" --choice "#231" --choice "#234" --choice "#240"
 fox ask --timeout 30m "Go ahead?" --choice Yes --choice No
+fox ask --no-none "Deploy?" --choice Yes --choice No            # without the "None of these" button
 git log -5 --oneline | fox ask --choice Release --choice Wait   # the question from stdin (or pass -)
 ```
 
-Asks you a question in Slack, waits for you to click, and prints your choice exactly as it was given. A script, or Claude, can use it to get a decision from you while you're away from the computer. With `--multi` you tick several choices and press Submit, and it prints one per line. fox always adds a **None of these** button.
+Asks you a question in Slack, waits for you to click, and prints your choice exactly as it was given. A script, or Claude, can use it to get a decision from you while you're away from the computer. With `--multi` you tick several choices and press Submit, and it prints one per line. fox adds a **None of these** button; `--no-none` leaves it out, so exit code 3 can't happen. With `--multi`, Submit needs at least one tick, so `--no-none` then leaves no way to pick nothing.
 
 | exit code | meaning |
 | --- | --- |

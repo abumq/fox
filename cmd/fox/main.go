@@ -43,7 +43,7 @@ var commands = []command{
 			}, nil},
 	}},
 	{"ping", "Send a Slack or Discord message with the bot token from the config file", "[--slack | --discord] [--dest NAME] [--to ID | --to-user ID | --to-channel ID] <message...> | ... < file", runPing, nil},
-	{"ask", "Ask yourself a question in Slack and print the button you click", "[--multi] [--timeout 5m] [--dest NAME] --choice TEXT [--choice TEXT]... <question> | ... < file",
+	{"ask", "Ask yourself a question in Slack and print the button you click", "[--multi] [--no-none] [--timeout 5m] [--dest NAME] --choice TEXT [--choice TEXT]... <question> | ... < file",
 		func(ctx context.Context, fs *flag.FlagSet, args []string) error {
 			return slack.RunAsk(ctx, fs, args, loadSlack)
 		}, nil},

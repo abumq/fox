@@ -201,7 +201,7 @@ func ticked(id string, values ...string) func(map[string]any) {
 
 func mustQuestion(t *testing.T, multi bool, choices ...string) *question {
 	t.Helper()
-	q, err := newQuestion("Where <@U1>?", choices, multi)
+	q, err := newQuestion("Where <@U1>?", choices, multi, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -510,11 +510,11 @@ func TestNewQuestionRefuses(t *testing.T) {
 		"escape":            {"Q\x1b[2J?", []string{"a"}},
 		"invalid UTF-8":     {"Q\xff", []string{"a"}},
 	} {
-		if _, err := newQuestion(tt.text, tt.choices, false); !errors.Is(err, cli.ErrUsage) {
+		if _, err := newQuestion(tt.text, tt.choices, false, false); !errors.Is(err, cli.ErrUsage) {
 			t.Errorf("%s: err = %v, want a usage error", name, err)
 		}
 	}
-	if _, err := newQuestion("Où?\n\tdéployer ✔️", []string{"Prod, 10% rollout", "日本", "🚀 Go"}, false); err != nil {
+	if _, err := newQuestion("Où?\n\tdéployer ✔️", []string{"Prod, 10% rollout", "日本", "🚀 Go"}, false, false); err != nil {
 		t.Errorf("ordinary text refused: %v", err)
 	}
 }
@@ -587,5 +587,36 @@ func TestAskerConfig(t *testing.T) {
 	}
 	if _, err := (Config{}).asker(""); err == nil || !strings.Contains(err.Error(), "slack is off") {
 		t.Errorf("off: err = %v", err)
+	}
+}
+
+func TestAskNoNone(t *testing.T) {
+	// "None of these" is free for the caller to use as a choice of its own.
+	q, err := newQuestion("Q?", []string{"Yes", noneLabel}, false, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if blocks := fmt.Sprint(q.blocks()); strings.Contains(blocks, q.noneID()) || !strings.Contains(blocks, q.choiceID(1)) {
+		t.Errorf("blocks = %s", blocks)
+	}
+	at := posted{userIDs: []string{testUser}, channel: testChannel, ts: testTS, lifetime: time.Minute}
+	read := func(actionID string) (answer, bool, error) {
+		raw, err := json.Marshal(clickOn(actionID, ticked(q.id)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q.read(raw, at)
+	}
+	if a, ok, err := read(q.noneID()); ok || err != nil {
+		t.Errorf("a click on the absent button = %+v, %v, %v; want it ignored", a, ok, err)
+	}
+	if a, ok, err := read(q.choiceID(1)); !ok || err != nil || a.none || !slices.Equal(a.picks, []int{1}) {
+		t.Errorf("the choice = %+v, %v, %v", a, ok, err)
+	}
+	q.multi = true
+	for _, id := range []string{q.noneID(), q.submitID()} { // nothing is ticked
+		if a, ok, err := read(id); ok || err != nil {
+			t.Errorf("multi %s = %+v, %v, %v; want it ignored", id, a, ok, err)
+		}
 	}
 }
