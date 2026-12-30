@@ -50,8 +50,12 @@ slack:
   #
   #   app_token_source: optional, and turns on `fox ask`, which waits for you
   #     to click a button. It is a file like token_source that holds the app-level
-  #     token (xapp-...) of the same Slack app, and needs user_id to be a user.
+  #     token (xapp-...) of the same Slack app.
   #     The README's "ask" section shows how to set the app up.
+  #
+  #   answer_from: a list of the users who can answer `fox ask`, such as
+  #     [U0123456789]. Required when user_id is a channel. The first of them to
+  #     answer decides, and clicks by anyone else don't count.
   destinations:
     work:
       user_id: U0123456789

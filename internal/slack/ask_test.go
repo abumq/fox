@@ -42,6 +42,7 @@ type askSlack struct {
 	mu       sync.Mutex
 	posts    []map[string]any
 	updates  []map[string]any
+	notes    []map[string]any // chat.postEphemeral
 	acks     []string
 	auth     map[string]string // API method -> Authorization header
 	conns    int
@@ -80,6 +81,9 @@ func (f *askSlack) serve(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"ok":true,"channel":%q,"ts":%q,"message":{"app_id":%q}}`, testChannel, testTS, f.appID)
 	case "chat.update":
 		f.updates = append(f.updates, body)
+		fmt.Fprint(w, `{"ok":true}`)
+	case "chat.postEphemeral":
+		f.notes = append(f.notes, body)
 		fmt.Fprint(w, `{"ok":true}`)
 	default:
 		f.t.Errorf("unexpected method %s", method)
@@ -158,6 +162,7 @@ func (f *askSlack) asker(lockPath string) *asker {
 	bot.baseURL, app.baseURL = f.srv.URL+"/api/", f.srv.URL+"/api/"
 	return &asker{
 		bot:      bot,
+		userIDs:  []string{testUser},
 		socket:   &socket{api: app, checkURL: func(string) error { return nil }},
 		lockPath: lockPath,
 		host:     "testhost",
@@ -312,9 +317,85 @@ func TestAskIgnoresForeignClicks(t *testing.T) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if len(f.notes) != 0 {
+		t.Errorf("notes in a DM: %v", f.notes)
+	}
 	if len(f.acks) != 15 {
 		t.Errorf("%d of 15 envelopes acknowledged", len(f.acks))
 	}
+}
+
+func TestAskInChannel(t *testing.T) {
+	const channel, other = "C0TEAM1", "U0OTHER1"
+	by := func(user string) func(map[string]any) {
+		return func(m map[string]any) { m["user"] = map[string]any{"id": user} }
+	}
+	run := func(t *testing.T, timeout time.Duration, onAsk func(id string) []any) (*askSlack, []string, error) {
+		f := newAskSlack(t, onAsk)
+		a := f.asker(filepath.Join(t.TempDir(), "ask.lock"))
+		a.bot.channel = channel
+		got, err := a.ask(context.Background(), mustQuestion(t, false, "Yes", "No"), timeout)
+		return f, got, err
+	}
+
+	t.Run("the answerer", func(t *testing.T) {
+		f, got, err := run(t, 10*time.Second, func(id string) []any {
+			return []any{clickOn(id+":choice:0", by(other)), clickOn(id+":choice:1", nil)}
+		})
+		if err != nil || !slices.Equal(got, []string{"No"}) {
+			t.Fatalf("got %q, %v", got, err)
+		}
+		if f.posts[0]["channel"] != channel {
+			t.Errorf("posted to %v", f.posts[0]["channel"])
+		}
+		if post := fmt.Sprint(f.posts[0]["blocks"]); !strings.Contains(post, "Only <@"+testUser+"> can answer.") {
+			t.Errorf("post does not say who can answer: %s", post)
+		}
+		if update := fmt.Sprint(f.updates[0]["blocks"]); !strings.Contains(update, "Answer: No") {
+			t.Errorf("update = %s", update)
+		}
+	})
+
+	t.Run("several answerers", func(t *testing.T) {
+		const second = "U0SECOND1"
+		f := newAskSlack(t, func(id string) []any {
+			return []any{
+				clickOn(id+":choice:1", by(other)),
+				clickOn(id+":choice:0", by(second)),
+				clickOn(id+":choice:1", nil), // too late: the first answer decides
+			}
+		})
+		a := f.asker(filepath.Join(t.TempDir(), "ask.lock"))
+		a.bot.channel, a.userIDs = channel, []string{testUser, second}
+		got, err := a.ask(context.Background(), mustQuestion(t, false, "Yes", "No"), 10*time.Second)
+		if err != nil || !slices.Equal(got, []string{"Yes"}) {
+			t.Fatalf("got %q, %v", got, err)
+		}
+		if post := fmt.Sprint(f.posts[0]["blocks"]); !strings.Contains(post, "Only <@"+testUser+"> or <@"+second+"> can answer.") {
+			t.Errorf("post = %s", post)
+		}
+		if update := fmt.Sprint(f.updates[0]["blocks"]); !strings.Contains(update, "Answered by <@"+second+">.") {
+			t.Errorf("update = %s", update)
+		}
+	})
+
+	t.Run("only others", func(t *testing.T) {
+		f, got, err := run(t, 1500*time.Millisecond, func(id string) []any {
+			return []any{
+				clickOn(id+":choice:0", by(other)),
+				clickOn(id+":none", by(other)),                  // told only once
+				clickOn("OLDQUESTION:choice:0", by("U0OTHER2")), // not this question
+				clickOn(id+":choice:0", by("<!channel>")),       // not a user ID
+			}
+		})
+		if len(got) != 0 || exitCode(err) != exitTimeout {
+			t.Errorf("got %q, %v; want a timeout", got, err)
+		}
+		if len(f.notes) != 1 || f.notes[0]["user"] != other || f.notes[0]["channel"] != testChannel ||
+			!strings.Contains(fmt.Sprint(f.notes[0]["text"]), "only <@"+testUser+"> can answer") {
+			t.Errorf("notes = %v, want one to %s", f.notes, other)
+		}
+	})
 }
 
 func TestAskMultiRefusesBadState(t *testing.T) {
@@ -487,10 +568,14 @@ func TestAskerConfig(t *testing.T) {
 		d         Destination
 		wantErrIn string
 	}{
-		"ok":             {Destination{UserID: testUser, TokenSource: bot, AppTokenSource: app}, ""},
-		"no app token":   {Destination{UserID: testUser, TokenSource: bot}, "app_token_source is not set"},
-		"a channel":      {Destination{UserID: "C0123456789", TokenSource: bot, AppTokenSource: app}, "needs one user"},
-		"the wrong kind": {Destination{UserID: testUser, TokenSource: bot, AppTokenSource: bot}, "app-level token"},
+		"ok":                              {Destination{UserID: testUser, TokenSource: bot, AppTokenSource: app}, ""},
+		"no app token":                    {Destination{UserID: testUser, TokenSource: bot}, "app_token_source is not set"},
+		"a channel":                       {Destination{UserID: "C0123456789", TokenSource: bot, AppTokenSource: app}, "needs slack.destinations.d.answer_from"},
+		"a channel with answer_from":      {Destination{UserID: "C0123456789", TokenSource: bot, AppTokenSource: app, AnswerFrom: []string{testUser}}, ""},
+		"several in answer_from":          {Destination{UserID: "C0123456789", TokenSource: bot, AppTokenSource: app, AnswerFrom: []string{testUser, "U0OTHER1"}}, ""},
+		"answer_from a channel":           {Destination{UserID: "C0123456789", TokenSource: bot, AppTokenSource: app, AnswerFrom: []string{"C0123456789"}}, "answer_from"},
+		"answer_from another than the DM": {Destination{UserID: testUser, TokenSource: bot, AppTokenSource: app, AnswerFrom: []string{"U0OTHER1"}}, "could never answer"},
+		"the wrong kind":                  {Destination{UserID: testUser, TokenSource: bot, AppTokenSource: bot}, "app-level token"},
 	} {
 		_, err := Config{Enabled: true, Destinations: map[string]Destination{"d": tt.d}}.asker("")
 		if (err == nil) != (tt.wantErrIn == "") || err != nil && !strings.Contains(err.Error(), tt.wantErrIn) {

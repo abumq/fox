@@ -33,6 +33,9 @@ type Destination struct {
 	// AppTokenSource is a file holding only the app-level token that fox ask
 	// receives clicks with. Without it, fox ask is off.
 	AppTokenSource string `yaml:"app_token_source"`
+	// AnswerFrom lists the users whose clicks fox ask counts, needed when
+	// UserID is a channel. For a DM it is UserID itself.
+	AnswerFrom []string `yaml:"answer_from"`
 }
 
 // IDRe matches a user (U, W), channel (C, G) or DM (D) ID. Names such as
@@ -66,16 +69,37 @@ func (c Config) Token(name string, d Destination) (token, path string, err error
 	return token, d.TokenSource, err
 }
 
-// AppToken reads a destination's app-level token, which fox ask needs. It
-// refuses a channel, where anyone could click. Errors never include the
-// token.
+// userRe matches the ID of a user, not of a channel or DM.
+var userRe = regexp.MustCompile(`^[UW][A-Z0-9]{6,}$`)
+
+// Answerers returns the users who may answer fox ask at a destination. In a
+// channel anyone can click, so there answer_from must name them.
+func (c Config) Answerers(name string, d Destination) ([]string, error) {
+	key := "slack.destinations." + name
+	isUser := userRe.MatchString(d.UserID)
+	if len(d.AnswerFrom) == 0 {
+		if !isUser {
+			return nil, fmt.Errorf("%s.user_id %q is not a user ID (U... or W...), so fox ask needs %s.answer_from: a list of the users who can answer", key, d.UserID, key)
+		}
+		return []string{d.UserID}, nil
+	}
+	for _, id := range d.AnswerFrom {
+		if !userRe.MatchString(id) {
+			return nil, fmt.Errorf("%s.answer_from %q is not a user ID (U... or W...)", key, id)
+		}
+		if isUser && id != d.UserID {
+			return nil, fmt.Errorf("%s asks %s in a DM, so %s in answer_from could never answer; remove it", key, d.UserID, id)
+		}
+	}
+	return d.AnswerFrom, nil
+}
+
+// AppToken reads a destination's app-level token, which fox ask needs.
+// Errors never include the token.
 func (c Config) AppToken(name string, d Destination) (string, error) {
 	key := "slack.destinations." + name
 	if d.AppTokenSource == "" {
 		return "", fmt.Errorf("%s.app_token_source is not set; it turns on fox ask (see the README)", key)
-	}
-	if !strings.HasPrefix(d.UserID, "U") && !strings.HasPrefix(d.UserID, "W") {
-		return "", fmt.Errorf("needs one user to answer, but %s.user_id %q is not a user ID (U... or W...)", key, d.UserID)
 	}
 	token, err := notify.ReadTokenFile(d.AppTokenSource)
 	if err != nil {

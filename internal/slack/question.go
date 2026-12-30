@@ -31,7 +31,12 @@ type question struct {
 	choices []string
 	multi   bool
 	footer  string // who asks and until when, written by fox
-	id      string // random, so old and foreign buttons never match
+	// answerers are the users the question mentions as the only ones who can
+	// answer. It is empty in a DM, where nobody else sees the question.
+	answerers []string
+	// answeredBy is the one of them who answered, once someone has.
+	answeredBy string
+	id         string // random, so old and foreign buttons never match
 }
 
 func newQuestion(text string, choices []string, multi bool) (*question, error) {
@@ -99,8 +104,8 @@ func (q *question) noneID() string        { return q.id + ":none" }
 func (q *question) submitID() string      { return q.id + ":submit" }
 func (q *question) boxesID() string       { return q.id + ":boxes" }
 
-// blocks lays the question out. All text is plain_text, so Slack renders no
-// links, mentions or formatting in it.
+// blocks lays the question out. All text but fox's mention of the answerers
+// is plain_text, so Slack renders no links, mentions or formatting in it.
 func (q *question) blocks() []any {
 	button := func(id, label string) any {
 		return map[string]any{"type": "button", "action_id": id, "text": plain(label)}
@@ -126,18 +131,35 @@ func (q *question) blocks() []any {
 	if q.multi {
 		footer = "Tick one or more, then Submit. " + footer
 	}
-	return append(out, map[string]any{"type": "actions", "elements": buttons}, contextBlock(footer))
+	out = append(out, map[string]any{"type": "actions", "elements": buttons})
+	if len(q.answerers) > 0 {
+		out = append(out, mentionBlock("Only "+mentions(q.answerers)+" can answer."))
+	}
+	return append(out, contextBlock(footer))
 }
+
+// mentionBlock is a line in mrkdwn, for text fox writes itself.
+func mentionBlock(s string) map[string]any {
+	return map[string]any{"type": "context", "elements": []any{map[string]any{"type": "mrkdwn", "text": s}}}
+}
+
+// mentions names users in mrkdwn: "<@U1> or <@U2>".
+func mentions(ids []string) string { return "<@" + strings.Join(ids, "> or <@") + ">" }
 
 // closedBlocks is the question without buttons, once it is over.
 func (q *question) closedBlocks(outcome string) []any {
-	return []any{section(q.text), contextBlock(outcome)}
+	out := []any{section(q.text), contextBlock(outcome)}
+	if q.answeredBy != "" {
+		out = append(out, mentionBlock("Answered by "+mentions([]string{q.answeredBy})+"."))
+	}
+	return out
 }
 
 // posted says where a question is in Slack and who may answer it.
 type posted struct {
-	userID, channel, ts string
-	lifetime            time.Duration // from ts, by Slack's clock
+	userIDs     []string
+	channel, ts string
+	lifetime    time.Duration // from ts, by Slack's clock
 }
 
 // answer is what the user picked: indexes into the choices, or none of them.
@@ -180,9 +202,7 @@ func (q *question) read(raw json.RawMessage, at posted) (a answer, ok bool, err 
 		return answer{}, false, nil
 	}
 	act := c.Actions[0]
-	if act.Type != "button" || at.userID == "" || c.User.ID != at.userID ||
-		c.Container.ChannelID != at.channel || c.Container.MessageTS != at.ts ||
-		!inTime(act.ActionTS, at) {
+	if act.Type != "button" || !slices.Contains(at.userIDs, c.User.ID) || !c.on(at) {
 		return answer{}, false, nil
 	}
 	if act.ActionID == q.noneID() {
@@ -217,6 +237,31 @@ func (q *question) read(raw json.RawMessage, at posted) (a answer, ok bool, err 
 	slices.Sort(a.picks)
 	// Submit with nothing ticked is no answer yet; None of these is.
 	return a, len(a.picks) > 0, nil
+}
+
+// on reports whether the click is on the posted question and in time.
+func (c *click) on(at posted) bool {
+	return c.Container.ChannelID == at.channel && c.Container.MessageTS == at.ts &&
+		len(c.Actions) == 1 && inTime(c.Actions[0].ActionTS, at)
+}
+
+// clickedBy returns who clicked, for a click that read has accepted.
+func clickedBy(raw json.RawMessage) string {
+	var c click
+	json.Unmarshal(raw, &c)
+	return c.User.ID
+}
+
+// otherUser returns who clicked on this question without being one who
+// may answer it, or "" for any other click.
+func (q *question) otherUser(raw json.RawMessage, at posted) string {
+	var c click
+	if json.Unmarshal(raw, &c) != nil || c.Type != "block_actions" || !c.on(at) ||
+		!strings.HasPrefix(c.Actions[0].ActionID, q.id+":") ||
+		slices.Contains(at.userIDs, c.User.ID) || !userRe.MatchString(c.User.ID) {
+		return ""
+	}
+	return c.User.ID
 }
 
 // inTime compares the click with the question by Slack's clock. A local

@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
 func TestRunDispatch(t *testing.T) {
+	t.Setenv("FOX_CONFIG", filepath.Join(t.TempDir(), "none.yaml")) // not the real config
 	tests := []struct {
 		args []string
 		want int

@@ -131,7 +131,7 @@ Create a separate Slack app for this. Turning on Socket Mode stops an app from u
 2. Under **Socket Mode**, turn it on and generate an app-level token with only the `connections:write` scope. Save that token (`xapp-...`) in the file you name in `app_token_source`.
 3. Under **Interactivity & Shortcuts**, check that interactivity is on. Add no shortcuts, slash commands or event subscriptions.
 4. Under **OAuth & Permissions**, add only the `chat:write` bot scope and install the app. Save the bot token (`xoxb-...`) in the file you name in `token_source`.
-5. Add the destination. `user_id` must be your own user ID, not a channel:
+5. Add the destination. `user_id` is your own user ID, for a DM (for a channel, see below):
 
 ```yaml
 slack:
@@ -145,12 +145,24 @@ slack:
 
 Both files need `chmod 600`. Then run `fox config check --dest ask`, and try `fox ask --dest ask "Does this work?" --choice Yes`.
 
+#### Asking in a channel
+
+```yaml
+    team:
+      user_id: C0123456789        # the channel
+      answer_from: [U0123456789]  # you: the only one who can answer
+      token_source: ~/.config/fox/slack-bot-token-ask
+      app_token_source: ~/.config/fox/slack-app-token-ask
+```
+
+`fox ask --dest team ...` then posts the question in the channel, where everyone can read it, and mentions you as the only one who can answer. Without `answer_from`, fox refuses to ask in a channel. When someone else clicks, only they see a note that it didn't count, and fox keeps waiting for you. Invite the bot to the channel first. `answer_from` can list several users, such as `[U0123456789, U0987654321]`: the first to answer decides, and the question then shows who did.
+
 #### Security
 
 - **Slack can only pick a choice.** There is no text field, and fox prints its own copy of the choice, never text from Slack. Messages typed to the bot are dropped.
-- **Only you can answer.** A click counts only if it comes from `user_id`, on this question's message, before the deadline by Slack's clock.
+- **Only you can answer.** A click counts only if it comes from you (`user_id`, or `answer_from` in a channel), on this question's message, before the deadline by Slack's clock.
 - **Nothing listens on your machine.** fox opens an encrypted connection to slack.com for as long as the question is open.
-- **The question is shown as plain text,** so it can't hide a link or a mention.
+- **The question is shown as plain text,** so it can't hide a link or a mention. In a channel, fox adds one line of its own that mentions who can answer.
 
 What it does not do:
 

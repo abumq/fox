@@ -9,7 +9,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/abumq/fox/internal/cli"
@@ -31,7 +33,8 @@ const (
 
 const askHelp = `
 The question is one argument, or comes from stdin. fox adds a "None of these"
-button. Only the destination's user can answer, and only by clicking.
+button. Only the destination's user can answer, and only by clicking. In a
+channel that is a user in its answer_from.
 
 Prints the choice, exactly as given, or with --multi one choice per line.
 
@@ -126,10 +129,11 @@ func parseMixed(fs *flag.FlagSet, args []string) ([]string, error) {
 
 // asker asks questions through one destination.
 type asker struct {
-	bot      *Client // posts the question to the user
-	socket   *socket // receives the clicks
-	lockPath string  // held while a question is open
-	host     string  // this machine, named in the question
+	bot      *Client  // posts the question
+	userIDs  []string // the only ones who can answer
+	socket   *socket  // receives the clicks
+	lockPath string   // held while a question is open
+	host     string   // this machine, named in the question
 	warn     func(format string, args ...any)
 }
 
@@ -142,6 +146,10 @@ func (c Config) asker(dest string) (*asker, error) {
 	}
 	if bot == nil {
 		return nil, fmt.Errorf("slack is off: set slack.enabled: true in %s", c.Path)
+	}
+	userIDs, err := c.Answerers(bot.dest, c.Destinations[bot.dest])
+	if err != nil {
+		return nil, err
 	}
 	appToken, err := c.AppToken(bot.dest, c.Destinations[bot.dest])
 	if err != nil {
@@ -159,6 +167,7 @@ func (c Config) asker(dest string) (*asker, error) {
 	}
 	return &asker{
 		bot:      bot,
+		userIDs:  userIDs,
 		socket:   &socket{api: New(appToken, ""), checkURL: checkSlackURL},
 		lockPath: filepath.Join(dir, "fox", fmt.Sprintf("ask-%x.lock", sum[:8])),
 		host:     host,
@@ -186,8 +195,10 @@ func (a *asker) ask(ctx context.Context, q *question, timeout time.Duration) ([]
 	ready, clicks, ended := make(chan hello, 1), make(chan json.RawMessage, 64), make(chan error, 1)
 	go func() { ended <- a.socket.run(sctx, ready, clicks) }()
 	running := true
+	var notes sync.WaitGroup
 	defer func() {
 		stop()
+		notes.Wait()
 		if running {
 			<-ended // disconnected before the lock is released
 		}
@@ -219,6 +230,7 @@ func (a *asker) ask(ctx context.Context, q *question, timeout time.Duration) ([]
 	if err != nil {
 		return nil, err
 	}
+	told := map[string]bool{} // others who clicked
 	for {
 		select {
 		case <-ctx.Done():
@@ -246,18 +258,49 @@ func (a *asker) ask(ctx context.Context, q *question, timeout time.Duration) ([]
 				a.close(ctx, q, at, "Cancelled: fox could not read the answer.")
 				return nil, err
 			case !ok:
+				if user := q.otherUser(raw, at); a.inChannel() && user != "" && !told[user] {
+					told[user] = true
+					notes.Go(func() { a.tellOther(sctx, at, user) })
+				}
 				continue
-			case ans.none:
-				a.close(ctx, q, at, "You chose: "+noneLabel+answeredAt())
+			}
+			if a.inChannel() {
+				q.answeredBy = clickedBy(raw)
+			}
+			if ans.none {
+				a.close(ctx, q, at, a.chose()+noneLabel+answeredAt())
 				return nil, cli.ExitError{Code: exitNone, Msg: "none of these"}
 			}
 			var picks []string
 			for _, i := range ans.picks {
 				picks = append(picks, q.choices[i])
 			}
-			a.close(ctx, q, at, "You chose: "+strings.Join(picks, " · ")+answeredAt())
+			a.close(ctx, q, at, a.chose()+strings.Join(picks, " · ")+answeredAt())
 			return picks, nil
 		}
+	}
+}
+
+// inChannel reports whether others can see the question and click on it.
+func (a *asker) inChannel() bool { return !slices.Contains(a.userIDs, a.bot.channel) }
+
+func (a *asker) chose() string {
+	if a.inChannel() {
+		return "Answer: "
+	}
+	return "You chose: "
+}
+
+// tellOther tells someone else who clicked, and only them, that it did not
+// count. Their click must not hold up the wait, so ask runs it on the side.
+func (a *asker) tellOther(ctx context.Context, at posted, user string) {
+	err := a.bot.call(ctx, "chat.postEphemeral", map[string]any{
+		"channel": at.channel,
+		"user":    user,
+		"text":    "Your click didn't count: only " + mentions(a.userIDs) + " can answer this question.",
+	}, nil)
+	if err != nil && ctx.Err() == nil {
+		a.warn("someone else clicked, and could not be told that it does not count: %v", err)
 	}
 }
 
@@ -300,6 +343,9 @@ func (a *asker) post(ctx context.Context, q *question, appID string, deadline ti
 		return posted{}, cli.ExitError{Code: exitTimeout, Msg: "no time left to ask"}
 	}
 	q.footer = fmt.Sprintf("Asked by fox on %s. Answer before %s.", a.host, deadline.Format("Mon 15:04:05 MST"))
+	if a.inChannel() {
+		q.answerers = a.userIDs
+	}
 	var r struct {
 		Channel string `json:"channel"`
 		TS      string `json:"ts"`
@@ -314,7 +360,7 @@ func (a *asker) post(ctx context.Context, q *question, appID string, deadline ti
 	if r.Channel == "" || r.TS == "" {
 		return posted{}, errors.New("slack chat.postMessage: the reply does not say where the question is")
 	}
-	at := posted{userID: a.bot.channel, channel: r.Channel, ts: r.TS, lifetime: left}
+	at := posted{userIDs: a.userIDs, channel: r.Channel, ts: r.TS, lifetime: left}
 	if appID != "" && r.Message.AppID != "" && appID != r.Message.AppID {
 		a.close(ctx, q, at, "Cancelled: fox is not set up correctly.")
 		return posted{}, fmt.Errorf("token_source and app_token_source of slack.destinations.%s belong to different Slack apps", a.bot.dest)
