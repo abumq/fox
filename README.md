@@ -1,11 +1,17 @@
-# fox
+<p align="center">
+  <img src="assets/fox-logo-sm.png" alt="Fox Logo" width="200">
+</p>
+
+<h1 align="center">Fox</h1>
+
+<p align="center">
+A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests, sending a quick message or asking myself a question in Slack. I've made it open source in the hope that someone else finds it useful.
+</p>
 
 [![Release](https://img.shields.io/github/v/release/abumq/fox?sort=semver)](https://github.com/abumq/fox/releases/latest)
 [![Release build](https://github.com/abumq/fox/actions/workflows/release.yml/badge.svg)](https://github.com/abumq/fox/actions/workflows/release.yml)
 [![Go version](https://img.shields.io/github/go-mod/go-version/abumq/fox)](go.mod)
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue)](LICENSE)
-
-A small command-line toolbox I use personally for everyday tasks, such as keeping an eye on pull requests, sending a quick message or asking myself a question in Slack. I've made it open source in the hope that someone else finds it useful.
 
 ```bash
 go install github.com/abumq/fox/cmd/fox@latest   # or, in a checkout: make install
